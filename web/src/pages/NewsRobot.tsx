@@ -115,6 +115,7 @@ export function NewsRobot({ allowed }: { allowed: boolean }) {
   return (
     <section className="robot">
       <h1>Робот новостей</h1>
+      <Link to="/robot/selection">Выбор новостей</Link>
       <RobotBlockNav section={section} />
       {ov && section === "classify" && <CategoryClassifier ov={ov} run={run} act={act} />}
       <div className="robot-toolbar">

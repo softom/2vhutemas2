@@ -10,6 +10,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     ["/page-editor", "Макеты страниц", can(principal, "su")],
     ["/materials", "Материалы", can(principal, "su")],
     ["/entity-intake", "Стек сущностей", can(principal, "edit")],
+    ["/robot/selection", "Выбор новостей", can(principal, "edit")],
     ["/robot", "Робот", can(principal, "su")],
     ["/entities/new", "Создать запись", can(principal, "create_delete")],
     ["/about", "О проекте", true],

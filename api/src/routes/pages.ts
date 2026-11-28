@@ -33,7 +33,8 @@ import { CATALOG_GROUPS, CATALOG_HIDDEN_ROOTS } from "../lib/entityTypes.ts";
 import { itemHtml, dayTitle, loadNews, newsDay, newsFeedHtml, newsNavHtml, newsNeighbours, newsOrder, newsTopics, sameDayHtml, topicHtml } from "../lib/news.ts";
 import { CARD_PAGE_ID, readLayout } from "../lib/layouts.ts";
 import { config } from "../lib/config.ts";
-import { type Principal, canSeeDrafts, require as requirePermission } from "../lib/auth.ts";
+import { type Principal, canSeeDrafts, can, principalFromRequest, require as requirePermission } from "../lib/auth.ts";
+import {selectionCardsHtml} from "./newsSelection.ts";
 import { materialsOf } from "./researchMaterials.ts";
 import { ApiError } from "../lib/errors.ts";
 import { type AppEnv, encodeCursor, decodeCursor, log } from "../lib/http.ts";
@@ -82,7 +83,7 @@ async function readTemplate(): Promise<string> {
 }
 
 interface Page {
-  status: 200 | 404;
+  status: 200 | 401 | 403 | 404;
   title: string;
   description: string;
   /** Путь канонического адреса; пусто — адрес не для поисковика. */
@@ -1676,6 +1677,17 @@ function appOnly(c: Context<AppEnv>, title: string) {
   });
 }
 
+pages.get("/robot/selection", async c => {
+  const principal = await principalFromRequest(c.req.header("authorization"));
+  const allowed = can(principal, "edit");
+  const response = await render(c, {
+    status: allowed ? 200 : principal ? 403 : 401, title: "Выбор новостей", description: "Редакторский выбор",
+    canonical: null, noindex: true,
+    body: allowed ? "<main><h1>Выбор новостей</h1>"+await selectionCardsHtml()+"</main>" : "<p>Для выбора новостей нужен вход с правами редактора.</p>",
+  });
+  response.headers.set("Cache-Control","private, no-store");
+  return response;
+});
 const APP_ONLY_TITLES: Record<string, string> = {
   "/login": "Вход", "/parameters": "Параметры", "/parameters/registry": "Справочник параметров", "/robot": "Робот новостей",
   "/page-editor": "Макеты страниц",

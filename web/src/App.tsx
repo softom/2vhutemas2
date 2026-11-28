@@ -20,6 +20,7 @@ const PageEditor = lazy(() => import("./pages/PageEditor"));
 const Materials = lazy(() => import("./pages/Materials").then((m) => ({ default: m.Materials })));
 const EntityIntake = lazy(() => import("./pages/EntityIntake").then(m => ({ default: m.EntityIntake })));
 const NewsRobot = lazy(() => import("./pages/NewsRobot").then((m) => ({ default: m.NewsRobot })));
+const NewsSelection = lazy(() => import("./pages/NewsSelection"));
 import { Login } from "./pages/Login";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { Splash } from "./ui/Splash";
@@ -271,6 +272,7 @@ export function App() {
           <Route path="/entity-intake" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
           <Route path="/entity-intake/:id" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
           <Route path="/robot" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
+          <Route path="/robot/selection" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsSelection allowed={can("edit") || can("su")} />} />
           <Route path="/robot/:section" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
           <Route path="/robot/:section/:key" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
           <Route path="/about" element={

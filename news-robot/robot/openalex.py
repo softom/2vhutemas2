@@ -54,6 +54,8 @@ def works(fetcher, issn, today, limit):
             }
             # OpenAlex supplies a calendar date, not a publication instant.
             metadata["publication_date"] = work.get("publication_date")
+            if work.get("language"):
+                metadata["language"] = work["language"]
             yield dict(
                 url=url,
                 text=abstract,

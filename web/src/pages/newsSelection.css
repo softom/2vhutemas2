@@ -1,0 +1,30 @@
+.nsel-card {
+  container-type: inline-size;
+  border-inline-start: .25rem solid var(--category-color, var(--nsel-ink));
+  margin-block: .75rem;
+  padding: .75rem;
+}
+:root {
+  --nsel-ink: #5a5047;
+}
+.nsel-card header,
+.nsel-card form,
+.nsel-popup form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  align-items: center;
+}
+.nsel-card fieldset,
+.nsel-popup fieldset {
+  flex-basis: 100%;
+}
+.nsel-card label,
+.nsel-popup label {
+  display: block;
+}
+@container (max-width:32rem) {
+  .nsel-card form {
+    display: grid;
+  }
+}

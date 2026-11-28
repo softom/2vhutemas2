@@ -20,7 +20,9 @@ export const intake = {
  approve:(d:Dossier)=>request<Dossier>(`/entity-intake/${d.id}/approve`,{method:'POST',body:JSON.stringify({version:d.version,confirm:true,media_manifest:(d.publication_media??[]).map(m=>`${m.id}:${m.asset_id}:${m.revision_id}`).sort()})}),
  get:(id:string)=>request<Dossier>(`/entity-intake/${id}`),
  save:(d:Dossier)=>{const {history: _history,...input}=d;return request<Dossier>(`/entity-intake${d.version?"/"+d.id:""}`,{method:d.version?"PUT":"POST",body:JSON.stringify(input)});},
- seed:(key:string)=>request<Dossier>(`/news-robot/intake-seed/${encodeURIComponent(key)}`),
+ seed:(key:string)=>key.startsWith("selection:")?
+   request<Dossier>(`/news-robot/selection/catalog/${encodeURIComponent(key.slice(10))}`):
+   request<Dossier>(`/news-robot/intake-seed/${encodeURIComponent(key)}`),
 };
 export const blankSource=():IntakeSource=>({id:crypto.randomUUID(),url:"",title:"",description:"",publisher:"",author:"",published_at:null,media:[]});
 export const blankDossier=():Dossier=>({id:crypto.randomUUID(),title:"",description:"",status:"proposed",reason:"",target_entity_id:null,version:0,sources:[blankSource()]});

@@ -6,10 +6,11 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+from itertools import chain
 import tempfile
 from uuid import UUID, uuid4
 
-from . import corpora, pilot
+from . import corpora, pilot, selection
 from .signals import day, extract, interpret, ref, uid
 
 
@@ -133,6 +134,8 @@ def consolidate(state, actor, operation=None):
         reasons = set()
         hits = {corpus: set() for corpus in ("raw", "rejected", "published")}
         for key in members:
+            for criterion, score in items[key].get("assessment", {}).items():
+                reasons.add((criterion, f"{score['points']}/{selection.CRITERIA[criterion]} · {score['reason']}"))
             for corpus, matches in state["matches"][key].items():
                 for target, reason in matches:
                     hits[corpus].add(target)
@@ -181,7 +184,7 @@ def consolidate(state, actor, operation=None):
     state["active"] = dict(groups)
 
 
-def run(folder, findings, legacy, site, actor, today=None, llm=None):
+def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_dir=None, science_llm=None):
     actor = str(UUID(str(actor)))
     today = today or datetime.now(timezone.utc).date()
     if not findings.is_dir():
@@ -189,7 +192,9 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None):
     # Read source inputs while holding the lock so a stale run cannot overwrite a newer build.
     with transaction(folder) as s:
         tables = {c: {} for c in ("raw", "rejected", "published")}
-        for corpus, key, row in corpora.legacy_rows(legacy, site):
+        decision_dir = decision_dir or folder.parent.parent / "inbox" / "selection-memory"
+        examples = selection.science_examples(decision_dir) if science_llm else []
+        for corpus, key, row in chain(corpora.legacy_rows(legacy, site), selection.rejections(decision_dir)):
             if corpus == "rejected" and not row.get("sources") and key in s["memory"]:
                 row["sources"] = s["memory"][key][-1]["snapshot"].get("sources", [])
             version(s["memory"], key, dict(corpus=corpus, snapshot=row), actor, None)
@@ -221,6 +226,14 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None):
                 if data["category_uid"] == pilot.SCI and published and (today - published).days >= 45:
                     skipped["science_outside_45d"] += 1
                     continue
+                if data["category_uid"] == pilot.SCI:
+                    cache = s.setdefault("science_scores", {})
+                    score_key = uid("science-select-v1", finding["uid"], finding["version"])
+                    if science_llm and score_key not in cache:
+                        cache[score_key] = selection.assess(science_llm, finding, examples)
+                    if score_key in cache:
+                        e["assessment"] = cache[score_key]
+                        e["score"] = sum(x["points"] for x in cache[score_key].values())
                 items[key] = e
 
         # Derivatives citing a specific primary signal retain both independent inputs.

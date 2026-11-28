@@ -101,6 +101,7 @@ def evidence(row):
     )
     return {
         "titles": titles,
+        "category": row.get("category_uid"),
         "urls": sorted(urls),
         "doi": doi(row.get("doi")) or next((doi(u) for u in sorted(urls) if doi(u)), None),
         "date": row.get("date") or row.get("first_date"),

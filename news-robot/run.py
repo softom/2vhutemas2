@@ -254,6 +254,7 @@ def main() -> int:
     ap.add_argument("--finding-limit", type=int, default=100)
     ap.add_argument("--finding-store", type=Path, help="Каталог версий (по умолчанию .state/findings)")
     ap.add_argument("--signal-llm", action="store_true", help="Извлечь события и сравнимые переводы штатной моделью")
+    ap.add_argument("--science-select", action="store_true", help="Оценить новые научные материалы при --signals")
     ap.add_argument("--signals", action="store_true", help="Шаги 2–3 по последним версиям Находок")
     ap.add_argument("--stage2-dir", type=Path, default=ROOT / ".state" / "stage2")
     ap.add_argument("--legacy-state", type=Path, default=ROOT / ".state")
@@ -293,7 +294,7 @@ def main() -> int:
             site = (json.loads(args.published_snapshot.read_text(encoding="utf8")) if args.published_snapshot else
                     corpora.public_news(os.environ.get("NEWS_API_BASE","http://api:8000/api/v1")))
             llm = None
-            if args.signal_llm:
+            if args.signal_llm or args.science_select:
                 cfg = pipeline.load_config()
                 llm = LLM(cfg.get("news.llm.base_url") or "https://api.polza.ai/api/v1",
                           args.model or os.environ.get("NEWS_LLM_MODEL") or cfg.get("news.llm.model"),
@@ -302,7 +303,8 @@ def main() -> int:
                 if not llm.live:
                     ap.error("Для --signal-llm требуется настроенная модель и ключ")
             result = consolidate.run(args.stage2_dir,args.finding_store or ROOT/".state"/"findings",
-                                     args.legacy_state,site,args.actor_uid,llm=llm)
+                                     args.legacy_state,site,args.actor_uid,llm=llm if args.signal_llm else None,
+                                     science_llm=llm if args.science_select else None)
         print(json.dumps(result,ensure_ascii=False))
         return 0
     if args.findings:

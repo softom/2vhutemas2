@@ -113,6 +113,10 @@ def extract(finding, meta, interpretation=None):
                 "shelf": (
                     "Российская архитектурная наука"
                     if channel.endswith("-atom")
+                    else "Искусствоведение и визуальная культура"
+                    if re.search(r"\b(art history|visual culture|museology|искусствовед\w*)\b", label, re.I)
+                    else "Теория, история архитектуры и градостроительства"
+                    if re.search(r"architectural history|urban morphology|urban history|architectural theory|истори[яи] архитектуры", label, re.I)
                     else "Архитектурная наука и технологии"
                 ),
                 "issn": issn,
@@ -125,6 +129,7 @@ def extract(finding, meta, interpretation=None):
             identity_urls.extend(canonical(x) for x in d["urls"] if urlsplit(x).scheme in ("https", "http"))
         evidence = dict(
             title=label,
+            language=meta.get("language"),
             category=category,
             stage=event_stage(label, category),
             access=d["access"],

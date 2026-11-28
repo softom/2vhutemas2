@@ -15,7 +15,9 @@ import type { AppEnv } from "../lib/http.ts";
 import { changeArchiveStatus } from "./entities.ts";
 import { sql, transaction } from "../lib/db.ts";
 import { loadIntake } from "./entityIntake.ts";
+import { selection } from "./newsSelection.ts";
 export const newsRobot = new Hono<AppEnv>();
+newsRobot.route("/selection", selection);
 
 const ROOT = Deno.env.get("NEWS_ROBOT_DIR") ?? "/news-robot";
 const RUN_ID = /^\d{8}-\d{6}$/;
