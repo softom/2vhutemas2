@@ -58,6 +58,11 @@ export function attributionProposal(raw:any,catalog:any[],sources:any[]){
  if(foreign(zone)||foreign(phase))throw Error('Название зоны и описание фазы должны быть на русском языке');
  if(!(rationale.match(/[а-яё]/gi)?.length)||foreign(rationale)>(rationale.match(/[а-яё]/gi)?.length||0))throw Error('Обоснование должно быть на русском языке');
  const compactTitle=normalized(concept?.title_ru||raw.candidate_name).toLowerCase().replace(/[^а-яёa-z0-9]/gu,'');
+ if(axis==='morphological_trait'&&positive&&compactTitle.includes('штукатур')&&
+    /white architecture|architecture blanche|бел[а-яё]* архитектур/iu.test(quote)&&
+    !/plaster|stucco|render(?:ed|ing)?\b|enduit|crépi|plâtre|штукатур/iu.test(quote)){
+  throw Error('Цвет архитектуры не подтверждает штукатурку: нужно прямое указание материала');
+ }
  if(axis==='art_epochs'&&positive&&/^(?:современнаяархитектура)?(?:xxi|21)(?:го)?век/.test(compactTitle))throw Error('Календарный век не является архитектурной парадигмой');
  const discrete=(axis==='art_epochs'||axis==='art_styles')&&relation!=='classification_negation';
  const proof=discrete&&(raw.fragment_id!=null||raw.discrete_evidence)?discreteEvidence(raw,concept,quote):null;

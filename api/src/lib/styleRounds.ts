@@ -146,6 +146,9 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       total: 3,
     });
     const plan = analysisPlan(batch, set, names(), o.depth);
+    for(const exclusion of plan.summary.excluded_offices){
+      progress({phase:'Исключена страница другого бюро: '+exclusion.office+' · '+exclusion.url,done:round-1,total:3});
+    }
     const r: Row = cycle.round_complete && partial
       ? partial
       : (partial || plan.chunks.length)

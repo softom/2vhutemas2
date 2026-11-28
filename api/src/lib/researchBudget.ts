@@ -8,12 +8,31 @@ export const presets={
 export type Depth=keyof typeof presets;
 const nameKey=(s:string)=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').split(' ').filter(w=>w&&!['de','del','la','el','los','las','the','of','and','и','в','на'].includes(w)).join(' ');
 export function objectNameMatcher(names:string[]){
- const variants=[...new Set(names.filter(Boolean).map(nameKey).filter(k=>k.length>=3))].map(k=>k.split(' '));
+ const variants=[...new Set(names.filter(Boolean).flatMap(name=>{
+  const main=name.replace(/\(([^()]*)\)/gu,' ').trim();
+  const aliases=Array.from(name.matchAll(/\(([^()]*)\)/gu),m=>nameKey(m[1])).filter(k=>
+   k.replace(/\s/g,'').length>=4 && /\p{L}/u.test(k) && !/\b(?:1\d{3}|2\d{3})\b/u.test(k));
+  return [name,...(main?[main]:[]),...aliases];
+ }).map(nameKey).filter(k=>k.length>=3))].map(k=>k.split(' '));
  return (raw:string)=>{
   if(!variants.length)return true;
   const text=nameKey(raw), words=new Set(text.split(' '));
   return variants.some(v=>v.every(w=>/\p{Script=Han}/u.test(w)?text.includes(w):words.has(w)));
  };
+}
+export function competingOffice(source:any,authors:string[]):string|undefined{
+ if(!authors.length||!source.source_text)return;
+ const title=source.source_title||'';
+ const brand=title.split(/\s+[—–|-]\s+|\s*\|\s*/u).find((s:string)=>
+  /^(?:[\p{Lu}][\p{L}.'’&-]*\s+){1,5}(?:Architecture|Architects|Studio)$/u.test(s.trim())||
+  /^Studio\s+[\p{Lu}][\p{L}.'’&-]+(?:\s+[\p{Lu}][\p{L}.'’&-]+)*$/u.test(s.trim()));
+ let host='';try{host=new URL(source.source_url).hostname.replace(/^www\./,'').split('.')[0]}catch{}
+ const domainOffice=/^[a-z0-9]+[-](architects|studio|architecture)$/i.test(host);
+ if(!brand&&!domainOffice)return;
+ const page=nameKey([title,host,source.source_text].join(' '));
+ const keys=authors.map(nameKey).filter(Boolean);
+ if(!keys.length||keys.some(k=>{const tokens=k.split(' ').filter(w=>!['architecture','architects','studio','partners'].includes(w));return tokens.length&&page.includes(tokens[tokens.length-1])}))return;
+ return brand||host;
 }
 export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth="medium"){
  const style=set.code==='style_solutions';
@@ -24,7 +43,11 @@ export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth
  const external=sources.filter(s=>!isExcludedResearchRow(s));
  const usable=external.filter(s=>!!(s.source_text||s.source_excerpt));
  const matchesObject=objectNameMatcher(names);
- const relevant=usable.filter(s=>matchesObject([s.source_title,s.source_excerpt,s.source_text].filter(Boolean).join(' ')));
+ const exclusions:{url:string;office:string}[]=[];
+ const relevant=usable.filter(s=>{
+  const office=style?competingOffice(s,set.researchAuthors||[]):undefined;
+  if(office){exclusions.push({url:s.source_url,office});return false}
+  return matchesObject([s.source_title,s.source_excerpt,s.source_text].filter(Boolean).join(' '));});
  const chunkSize=set.code==='style_solutions'?40000:30000;
  const limit=Math.min(maxChars,maxCalls*chunkSize);
  const inputChars=relevant.reduce((sum,s)=>sum+String(s.source_text||s.source_excerpt).length,0);
@@ -81,7 +104,7 @@ export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth
  for(const p of pieces){let offset=0;while(offset<p.text.length){const n=Math.min(chunkSize-size,p.text.length-offset);batch.push({...p,offset:p.offset+offset,text:p.text.slice(offset,offset+n)});size+=n;offset+=n;if(size===chunkSize){chunks.push(batch);batch=[];size=0;}}}if(batch.length)chunks.push(batch);
  let fragment=0;for(const chunk of chunks)for(const piece of chunk)piece.fragment_id=++fragment;
  if(chunks.length>maxCalls)throw Error('Превышен бюджет анализа');
- return {chunks,summary:{calls:chunks.length,max_calls:maxCalls,input_chars:inputChars,selected_chars:selectedChars,depth,estimated_calls:chunks.length,coverage_pct:inputChars?Math.round(1000*selectedChars/inputChars)/10:0,long_article:longArticle,total_sources:sources.length,relevant_sources:relevant.length,excluded_unrelated:usable.length-relevant.length,analyzed_sources:used.size,limited:selectedChars<inputChars,method:'Локальный отбор фрагментов; полные тексты остаются сохранёнными'}};
+ return {chunks,summary:{excluded_offices:exclusions,calls:chunks.length,max_calls:maxCalls,input_chars:inputChars,selected_chars:selectedChars,depth,estimated_calls:chunks.length,coverage_pct:inputChars?Math.round(1000*selectedChars/inputChars)/10:0,long_article:longArticle,total_sources:sources.length,relevant_sources:relevant.length,excluded_unrelated:usable.length-relevant.length,analyzed_sources:used.size,limited:selectedChars<inputChars,method:'Локальный отбор фрагментов; полные тексты остаются сохранёнными'}};
 }
 
 export function preflight(sources:any[],set:any,names:string[]){

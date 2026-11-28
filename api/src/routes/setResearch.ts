@@ -51,6 +51,10 @@ setResearch.get('/:id',async c=>{
  if(data.state.status==='running'&&!active.has(id))data.state={...data.state,status:'error',error:'Задание прервано перезапуском сервиса. Повторите запуск.'};
  return c.json({...data,revision:chain.safe?e.working_revision_id:null});
 });
+async function researchAuthors(id:number){
+ const rows=await sql<any>`select x.title_ru,x.title_en,x.title_original from app.links l join app.link_roles r on r.id=l.role_id join app.entities x on x.id=case when l.from_entity_id=${id} then l.to_entity_id else l.from_entity_id end where ${id} in(l.from_entity_id,l.to_entity_id) and l.status<>'archived' and x.status<>'archived' and r.code in ('architect','author')`;
+ return rows.flatMap(row=>[row.title_ru,row.title_en,row.title_original]).filter(Boolean);
+}
 function identityKey(e:any){return JSON.stringify([e.title_ru,e.title_en,e.title_original,e.original_language]);}
 function aliases(value:unknown):string[]{
  if(!Array.isArray(value)||value.length>12||value.some(s=>typeof s!=='string'||s.trim().length<3||s.length>180))throw new ApiError('validation_failed','Укажите до 12 полных названий по 3–180 символов');
@@ -62,6 +66,7 @@ setResearch.get('/:id/plan',async c=>{
  const key=identityKey(e),saved=data.state.name_review;
  const variants=set.code==='style_solutions'?(c.req.query('custom_aliases')==='1'?aliases(c.req.queries('alias')||[]):saved?.key===key?saved.aliases:[]):[];
  const names=[e.title_ru,e.title_en,e.title_original,...variants,...data.state.discovered_aliases||[]].filter(Boolean);
+ if(set.code==='style_solutions')set.researchAuthors=await researchAuthors(id);
  const summary=preflight(data.sources,set,names);
  const firstRound=set.code==='style_solutions'?preflight(firstStyleSources(data.sources.filter((s:Record<string,any>)=>!isExcludedResearchRow(s)),[],names),set,names):undefined;
  const previous=data.state.results?.[set.id];
@@ -91,6 +96,7 @@ setResearch.post('/:id/:action',async c=>{
  const actor=permit(c.get('principal'),'edit'),caller=await callerOf(c),id=entityId(c.req.param('id')),action=c.req.param('action');
  if(!['collect','analyze','resume'].includes(action))throw new ApiError('not_found','Действие не найдено');
  const input=await c.req.json(),set=await researchSet(String(input.set_id),input.task_id);
+ if(set.code==='style_solutions')set.researchAuthors=await researchAuthors(id);
  const depth:Depth=input.mode??'medium';
  if(!Object.hasOwn(presets,depth))throw new ApiError('validation_failed','Неизвестный режим исследования');
  if(active.has(id)||active.size>=2)throw new ApiError('rate_limited','Уже выполняется исследование. Дождитесь завершения');
