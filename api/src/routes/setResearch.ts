@@ -1,3 +1,6 @@
+import {firstStyleSources} from '../lib/styleSourceQuota.ts';
+import {isExcludedResearchRow} from '../lib/researchSourcePolicy.ts';
+import {runStyleRounds} from '../lib/styleRounds.ts';
 import {readConstructionYear} from '../lib/dataLayer.ts';
 import {axisCoverage} from '../lib/axisCoverage.ts';
 import {AXES,resolveConcept} from '../lib/classificationValidation.ts';
@@ -58,10 +61,12 @@ setResearch.get('/:id/plan',async c=>{
  const [e]=await sql<any>`select title_ru,title_en,title_original,original_language from app.entities where id=${id}`;
  const key=identityKey(e),saved=data.state.name_review;
  const variants=set.code==='style_solutions'?(c.req.query('custom_aliases')==='1'?aliases(c.req.queries('alias')||[]):saved?.key===key?saved.aliases:[]):[];
- const summary=preflight(data.sources,set,[e.title_ru,e.title_en,e.title_original,...variants]);
+ const names=[e.title_ru,e.title_en,e.title_original,...variants,...data.state.discovered_aliases||[]].filter(Boolean);
+ const summary=preflight(data.sources,set,names);
+ const firstRound=set.code==='style_solutions'?preflight(firstStyleSources(data.sources.filter((s:Record<string,any>)=>!isExcludedResearchRow(s)),[],names),set,names):undefined;
  const previous=data.state.results?.[set.id];
  const coverage=set.code==='style_solutions'&&previous?.task_id===set.task.id?axisCoverage(previous.proposals||[],set.task):undefined;
- return c.json({...summary,coverage,coverage_complete:coverage?previous.failed_parts===0:undefined,identity:set.code==='style_solutions'?{...e,key,aliases:variants}:undefined});
+ return c.json({...summary,first_round:firstRound,coverage,coverage_complete:coverage?previous.failed_parts===0:undefined,identity:set.code==='style_solutions'?{...e,key,aliases:variants}:undefined});
 });
 setResearch.post('/:id/clear',async c=>{
  const actor=permit(c.get('principal'),'edit'),id=entityId(c.req.param('id')),input=await c.req.json();
@@ -102,11 +107,11 @@ setResearch.post('/:id/:action',async c=>{
    throw new ApiError('validation_failed','Не удалось определить название для поиска. Укажите английское или оригинальное название в карточке объекта и повторите запуск.');
   }
   const prior=action==='resume'?data.state.results?.[set.id]:undefined;
-  if(action==='resume'&&(!prior||!missingParts(prior).length||prior.task_id!==set.task.id))throw new ApiError('validation_failed','Нет пропущенных частей для этого задания');
-  if(prior&&!prior.pending_parts&&data.state.finished_at!==prior.created_at)throw new ApiError('validation_failed','Корпус старого прогона нельзя подтвердить');
+  if(action==='resume'&&(!prior||(!missingParts(prior).length&&(!prior.cycle||prior.cycle.finished))||prior.task_id!==set.task.id))throw new ApiError('validation_failed','Нет пропущенных частей для этого задания');
+  if(prior&&!prior.cycle&&!prior.pending_parts&&data.state.finished_at!==prior.created_at)throw new ApiError('validation_failed','Корпус старого прогона нельзя подтвердить');
   const state={...data.state,name_review:review,job,action,depth:prior?.budget?.depth||depth,set_id:set.id,task_id:set.task.id,config_version:set.config_version,status:'running',progress:active.get(id),log:journals.get(id),request_id:caller.requestId,warnings:[],started_at:new Date().toISOString(),error:null};
   const revision=await saveResearch(tx,id,actor.contributorId,{sources:data.sources,state});
-  const [context]=action==='collect'&&set.code==='style_solutions'?await tx<any>`select
+  const [context]=set.code==='style_solutions'?await tx<any>`select
    (select x.title_ru from app.links l join app.link_roles r on r.id=l.role_id join app.entities x on x.id=case when l.from_entity_id=${id} then l.to_entity_id else l.from_entity_id end where ${id} in(l.from_entity_id,l.to_entity_id) and l.status<>'archived' and x.status<>'archived' and r.code in ('architect','author') order by (r.code='architect') desc,l.is_primary desc,l.id limit 1) architect,
    (select city.text_value from app.indicators i join app.indicator_values v on v.indicator_id=i.id join app.indicators place on place.entity_id=v.entity_value_id join app.indicator_values city on city.indicator_id=place.id join app.parameters p on p.id=city.parameter_id where i.entity_id=${id} and i.is_current and place.is_current and p.code='settlement' order by i.sort_order,v.sort_order,city.id limit 1) city`: [];
   return {prior,title:entity.title_ru,identity:{...context,year:context?await readConstructionYear(id,true):undefined,aliases:set.code==='style_solutions'&&review?.key===identityKey(entity)?review.aliases:[],title_ru:entity.title_ru,title_en:entity.title_en,title_original:entity.title_original,original_language:entity.original_language},sources:data.sources,state,revision};
@@ -116,14 +121,23 @@ setResearch.post('/:id/:action',async c=>{
    active.set(id,value);
    addLog(id,caller.requestId,value.phase+(value.total!=null?`: ${value.done} из ${value.total}`:'')+(value.accepted!=null?`; принято ${value.accepted}, отклонено ${value.rejected||0}`:''));
   };
-  const checkpoint=async(partial:any)=>{
+  const checkpoint=async(partial:any,updatedSources?:any[])=>{
    await transaction(actor.contributorId,async tx=>{
-    const changed=await tx`update app.indicator_values v set text_value=jsonb_set(v.text_value::jsonb,'{results}',coalesce(v.text_value::jsonb->'results','{}'::jsonb)||jsonb_build_object(${String(set.id)}::text,${JSON.stringify(partial)}::jsonb))::text
+    if(updatedSources){
+     await tx`select id from app.entities where id=${id} for update`;
+     const current=await researchData(tx,id);
+     if(current.state.job!==prepared.state.job)throw Error('Исследование уже заменено');
+     await saveResearch(tx,id,actor.contributorId,{sources:updatedSources,state:{...current.state,discovered_aliases:partial.cycle.aliases,results:{...current.state.results,[set.id]:partial}}},false);
+     return;
+    }
+    const changed=await tx`update app.indicator_values v set text_value=jsonb_set(v.text_value::jsonb||${JSON.stringify(partial.cycle?{discovered_aliases:partial.cycle.aliases}:{})}::jsonb,'{results}',coalesce(v.text_value::jsonb->'results','{}'::jsonb)||jsonb_build_object(${String(set.id)}::text,${JSON.stringify(partial)}::jsonb))::text
      from app.indicators i,app.parameters p where i.id=v.indicator_id and i.entity_id=${id} and p.id=v.parameter_id and p.code='research_state' and v.text_value::jsonb->>'job'=${prepared.state.job} returning v.id`;
     if(!changed.length)throw Error('Исследование уже заменено');
    });
   };
-  try{result=action==='collect'?await gather(prepared.identity,set,prepared.sources,caller,progress,depth,prepared.state.results?.[set.id]):await analyzeSet(prepared.title,set,prepared.sources,caller,progress,[prepared.identity.title_ru,prepared.identity.title_en,prepared.identity.title_original,...prepared.identity.aliases],prepared.state.depth,prepared.prior,checkpoint);}
+  try{result=action==='collect'?await gather(prepared.identity,set,prepared.sources,caller,progress,depth,prepared.state.results?.[set.id]):set.code==='style_solutions'&&(action!=='resume'||prepared.prior?.cycle)?await runStyleRounds({
+   identity:prepared.identity,set,sources:prepared.sources,previous:prepared.state.results?.[set.id],depth:prepared.state.depth,caller,progress,save:checkpoint,aliases:prepared.state.discovered_aliases||[]
+  }):await analyzeSet(prepared.title,set,prepared.sources,caller,progress,[prepared.identity.title_ru,prepared.identity.title_en,prepared.identity.title_original,...prepared.identity.aliases],prepared.state.depth,prepared.prior,checkpoint);}
   catch(e){result={error:String(e).slice(0,500)};log('error',caller.requestId,'Исследование набора не завершено',{entity_id:id,error:String(e)});}
   for(const warning of result.warnings||[])addLog(id,caller.requestId,warning,'warning');
   addLog(id,caller.requestId,result.error?'Задание завершилось ошибкой: '+result.error:action!=='collect'?`Анализ завершён: получено ${result.received||0}, принято ${result.proposals?.length||0}, отклонено ${result.rejected||0}, ошибок частей ${result.failed_parts||0}`:`Сбор завершён: источников ${result.sources?.length||0}, полученных текстов ${result.sources?.filter((s:any)=>s.source_text).length||0}`,result.error?'error':'info');
@@ -131,6 +145,7 @@ setResearch.post('/:id/:action',async c=>{
    await tx`select id from app.entities where id=${id} for update`;
    const current=await researchData(tx,id);if(current.state.job!==prepared.state.job)return;
    const state={...current.state,status:result.error?'error':'ready',progress:active.get(id),log:journals.get(id),finished_at:new Date().toISOString(),error:result.error||null,warnings:result.warnings||[]};
+   if(result.cycle)state.discovered_aliases=result.cycle.aliases;
    if(action!=='collect'&&!result.error)state.results={...state.results,[set.id]:{...result,created_at:state.finished_at}};
    await saveResearch(tx,id,actor.contributorId,{sources:action==='collect'&&result.sources?result.sources:current.sources,state});
   });

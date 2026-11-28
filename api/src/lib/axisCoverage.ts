@@ -11,6 +11,8 @@ type Evidence = {
   source_id?: string | number;
   concept_id?: string | number | null;
   relation?: string;
+  polarity_warning?: boolean;
+  evidence_warning?: boolean;
 };
 export function axisCoverage(evidence: Evidence[], task: Record<string, unknown>) {
   function threshold(key: typeof thresholdFields[number]) {
@@ -24,11 +26,12 @@ export function axisCoverage(evidence: Evidence[], task: Record<string, unknown>
     const sources = new Set<string>(), concepts = new Set<string>(), positive = new Set<string>();
     for (const item of evidence) {
       if (
-        item.axis !== axis || !item.source_id || !item.concept_id ||
+        item.evidence_warning || item.polarity_warning || item.axis !== axis || !item.source_id || !item.concept_id ||
         ![
           "classification_membership",
           "classification_trait",
           "classification_influence",
+          "influence",
           "classification_citation",
           "classification_negation",
         ].includes(item.relation || "")

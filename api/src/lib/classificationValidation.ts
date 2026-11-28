@@ -17,6 +17,17 @@ export function negationEvidence(raw:any,quote:string){
  }
  return {subject_kind:'building_or_part',clause,object_words:subject,denial_words:predicate};
 }
+export function discreteEvidence(raw:any,concept:any,quote:string){
+ const proof=raw.discrete_evidence;
+ if(!proof||!['named','criterion'].includes(proof.basis))throw Error('Не указано основание для эпохи или стиля');
+ const phrase=normalized(proof.phrase);
+ if(phrase.length<3||!quote.includes(phrase))throw Error('Основание отсутствует в дословной цитате');
+ if(proof.basis==='criterion'){
+  const criterion=normalized(proof.criterion);
+  if(!concept||criterion.length<12||!normalized(concept.definition).includes(criterion)||/^(?:не |отличие)/iu.test(criterion))throw Error('Нужен точный положительный критерий определения');
+ }
+ return {basis:proof.basis,phrase,criterion:normalized(proof.criterion)};
+}
 export function attributionProposal(raw:any,catalog:any[],sources:any[]){
  const aliases:Record<string,string>={membership:'classification_membership',trait:'classification_trait',classification_influence:'influence'};
  const requested=aliases[raw?.relation]||raw?.relation;
@@ -41,16 +52,23 @@ export function attributionProposal(raw:any,catalog:any[],sources:any[]){
   axis==='form_method'&&requested==='classification_citation'?'classification_trait':requested;
  if(relation!=='classification_negation'&&!positive&&axis!=='art_styles'&&relation!=='classification_trait')throw Error('Роль недопустима для выбранной оси');
  const zone=normalizeZone(raw.zone),phase=normalized(raw.phase),rationale=normalized(raw.rationale);
+ if(/[А-Яа-яЁё][A-Za-z]|[A-Za-z][А-Яа-яЁё]/.test(rationale+' '+normalized(raw.candidate_name)))throw Error('mixed_script: смешение алфавитов внутри слова');
+ const polarity_warning=relation!=='classification_negation'&&/(?:^|\s)(?:а не|не является|не относится к|в отличие от)\s/iu.test(rationale);
  const foreign=(s:string)=>s.replace(/[а-яё]/gi,'').match(/\p{L}/gu)?.length||0;
  if(foreign(zone)||foreign(phase))throw Error('Название зоны и описание фазы должны быть на русском языке');
  if(!(rationale.match(/[а-яё]/gi)?.length)||foreign(rationale)>(rationale.match(/[а-яё]/gi)?.length||0))throw Error('Обоснование должно быть на русском языке');
- if(axis==='art_epochs'&&positive&&/современная архитектура (?:xxi|21)(?:-го)? века/i.test(normalized(concept?.title_ru||raw.candidate_name)))throw Error('Календарный век не является архитектурной парадигмой');
- return {id:crypto.randomUUID(),kind:'attribution',quote_trimmed:raw.quote_trimmed===true,negation_evidence:negationEvidence(raw,quote),axis,concept_id:concept?Number(concept.id):null,candidate_name:concept?'':normalized(raw.candidate_name).slice(0,200),title:concept?.title_ru||normalized(raw.candidate_name),relation,source_id:raw.source_id,quote,rationale:rationale.slice(0,4000),phase:phase.slice(0,500),zone:zone.slice(0,500),locator:normalized(raw.locator).slice(0,500),evidence:quality,selected:false};
+ const compactTitle=normalized(concept?.title_ru||raw.candidate_name).toLowerCase().replace(/[^а-яёa-z0-9]/gu,'');
+ if(axis==='art_epochs'&&positive&&/^(?:современнаяархитектура)?(?:xxi|21)(?:го)?век/.test(compactTitle))throw Error('Календарный век не является архитектурной парадигмой');
+ const discrete=(axis==='art_epochs'||axis==='art_styles')&&relation!=='classification_negation';
+ const proof=discrete&&(raw.fragment_id!=null||raw.discrete_evidence)?discreteEvidence(raw,concept,quote):null;
+ const namedTarget=concept||{title_ru:raw.candidate_name};
+ const evidence_warning=proof?.basis==='named'&&!matchCandidateConcept(proof.phrase,axis,[namedTarget]);
+ return {id:crypto.randomUUID(),discrete_evidence:proof,evidence_warning,kind:'attribution',polarity_warning,quote_trimmed:raw.quote_trimmed===true,negation_evidence:negationEvidence(raw,quote),axis,concept_id:concept?Number(concept.id):null,candidate_name:concept?'':normalized(raw.candidate_name).slice(0,200),title:concept?.title_ru||normalized(raw.candidate_name),relation,source_id:raw.source_id,quote,rationale:rationale.slice(0,4000),phase:phase.slice(0,500),zone:zone.slice(0,500),locator:normalized(raw.locator).slice(0,500),evidence:quality,selected:false};
 }
 export function attributionFormat(catalog:any[],ids:string[],fragments?:number[]){
  const properties:any={axis:{type:'string',enum:Object.keys(AXES)},concept_id:{type:['integer','null'],enum:[...catalog.map(c=>Number(c.id)),null]},candidate_name:{type:'string'},relation:{type:'string',enum:RELATIONS},source_id:{type:'string',enum:ids},quote:{type:'string'},rationale:{type:'string',maxLength:200},phase:{type:'string'},zone:{type:'string'},locator:{type:'string'}};
  properties.negation_evidence={anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['subject_kind','clause','object_words','denial_words'],properties:{subject_kind:{type:'string',enum:['building_or_part','person_or_group','unclear']},clause:{type:'string'},object_words:{type:'string'},denial_words:{type:'string'}}}]};
- if(fragments){properties.quote={type:'string',minLength:12};properties.fragment_id={type:'integer',enum:fragments};}
+ if(fragments){properties.discrete_evidence={anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['basis','phrase','criterion'],properties:{basis:{type:'string',enum:['named','criterion']},phrase:{type:'string'},criterion:{type:'string'}}}]};properties.quote={type:'string',minLength:12};properties.fragment_id={type:'integer',enum:fragments};}
  return {type:'json_schema',json_schema:{name:'classification_attributions',strict:true,schema:{type:'object',properties:{proposals:{type:'array',maxItems:100,items:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}},required:['proposals'],additionalProperties:false}}};
 }
 
