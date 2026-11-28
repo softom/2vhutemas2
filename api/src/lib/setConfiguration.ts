@@ -52,16 +52,16 @@ export async function updateSetConfiguration(id:string|null,input:any,actor:stri
     if(!existing)fail('Модель не разрешена сервером');
    }
    for(const field of thresholdFields){
-    if(Object.hasOwn(x,field)&&(!Number.isSafeInteger(x[field])||x[field]<1||x[field]>2147483647))fail('Порог должен быть положительным целым: '+field);
+    if(Object.hasOwn(x,field)&&(!Number.isFinite(x[field])||(field.endsWith("concepts")&&!Number.isSafeInteger(x[field]))||x[field]<1||x[field]>2147483647))fail('Недопустимый порог: '+field);
    }
    const [task]=x.id
     ? await tx<any>`update app.parameter_set_research_tasks set title=${x.title},instruction=${x.instruction},sort_order=${x.sort_order??0},enabled=${x.enabled??true},model_name=${x.model_name??null},max_calls=${x.max_calls??2},max_source_chars=${x.max_source_chars??60000} where id::text=${x.id} and set_id=${set.id} returning id`
     : await tx<any>`insert into app.parameter_set_research_tasks(set_id,title,instruction,sort_order,enabled,model_name,max_calls,max_source_chars) values(${set.id},${x.title},${x.instruction},${x.sort_order??0},${x.enabled??true},${x.model_name??null},${x.max_calls??2},${x.max_source_chars??60000}) returning id`;
    if(!task)fail('Задание не принадлежит набору');
    if(thresholdFields.some(k=>Object.hasOwn(x,k)))await tx`update app.parameter_set_research_tasks set
-    n_epoch=coalesce(${x.n_epoch??null}::int,n_epoch), n_style=coalesce(${x.n_style??null}::int,n_style),
-    m_method_sources=coalesce(${x.m_method_sources??null}::int,m_method_sources), m_method_concepts=coalesce(${x.m_method_concepts??null}::int,m_method_concepts),
-    m_trait_sources=coalesce(${x.m_trait_sources??null}::int,m_trait_sources), m_trait_concepts=coalesce(${x.m_trait_concepts??null}::int,m_trait_concepts)
+    n_epoch=coalesce(${x.n_epoch??null}::double precision,n_epoch), n_style=coalesce(${x.n_style??null}::double precision,n_style),
+    m_method_sources=coalesce(${x.m_method_sources??null}::double precision,m_method_sources), m_method_concepts=coalesce(${x.m_method_concepts??null}::int,m_method_concepts),
+    m_trait_sources=coalesce(${x.m_trait_sources??null}::double precision,m_trait_sources), m_trait_concepts=coalesce(${x.m_trait_concepts??null}::int,m_trait_concepts)
     where id=${task.id}`;
   }
   for(const x of input.profiles||[]){

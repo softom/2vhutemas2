@@ -9,7 +9,7 @@ const task = {
 };
 Deno.test("Independent source and concept thresholds; duplicate quotes, unresolved candidates and objections", () => {
   const p = {
-    axis: "form_method",
+    weight: 1, axis: "form_method",
     source_id: "a",
     concept_id: 1,
     relation: "classification_trait",
@@ -37,7 +37,7 @@ Deno.test("At the exact thresholds there is no deficient axis", () => {
     ] as const
   ) {
     for (let i = 0; i < n; i++) {
-      rows.push({ axis, source_id: String(i + 1), concept_id: i % m + 1, relation });
+      rows.push({ weight: 1, axis, source_id: String(i + 1), concept_id: i % m + 1, relation });
     }
   }
   if (!axisCoverage(rows, task).sufficient) throw Error("threshold equality");

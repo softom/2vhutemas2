@@ -228,7 +228,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       const reason = deficient.length
         ? "После раунда " + round + " недостаточно свидетельств: " +
           merged.coverage.axes.filter((a) => !a.sufficient).map((a) =>
-            a.axis + " " + a.sources + "/" + a.min_sources + " ист., " + a.concepts + "/" +
+            a.axis + " " + a.weighted_sources + "/" + a.min_sources + " ист., " + a.concepts + "/" +
             a.min_concepts + " пон."
           ).join("; ")
         : "Все пороги N/M достигнуты";

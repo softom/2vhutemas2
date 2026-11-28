@@ -1,6 +1,6 @@
 import {criticalSource,firstStyleSources} from './styleSourceQuota.ts';
 import {expandStyleQueries} from './expandStyleQueries.ts';
-import {axisCoverage} from './axisCoverage.ts';
+import {combinedStyleCoverage} from './publishedStyleCoverage.ts';
 import {canonicalZones} from './attributionZones.ts';
 import type {Depth} from './researchBudget.ts';
 import {analysisPlan,objectNameMatcher} from './researchBudget.ts';
@@ -79,7 +79,7 @@ export async function gather(identity:SearchIdentity|string,set:Row,previous:Row
  const rows=structuredClone(previous),warnings:string[]=[];
  if(supplement){
   const proposals=priorResult?.task_id===set.task.id?priorResult?.proposals||[]:[];
-  const axes=priorResult?.target_axes??axisCoverage(proposals,set.task).deficient_axes;
+  const axes=priorResult?.target_axes??combinedStyleCoverage(undefined,proposals,previous,set.task).deficient_axes;
   if(!axes.length)return {sources:rows,warnings:['Пороги достигнуты по всем четырём осям.']};
   const start=Date.now();
   if(priorResult?.frozen_queries?.length)queries=priorResult.frozen_queries;
@@ -233,5 +233,5 @@ export async function analyzeSet(title:string,set:Row,sources:Row[],caller:Calle
  const failedSave=outcomes.find(r=>r.status==='rejected');
  if(failedSave?.status==='rejected')throw failedSave.reason;
  const result=snapshot();
- return set.code==='style_solutions' ? {...result,coverage:axisCoverage(proposals,set.task),coverage_complete:pending.size===0} : result;
+ return set.code==='style_solutions' ? {...result,coverage:combinedStyleCoverage(undefined,proposals,sources,set.task),coverage_complete:pending.size===0} : result;
 }

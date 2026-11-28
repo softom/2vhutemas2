@@ -115,7 +115,7 @@ Deno.test("Only a remaining epoch or style deficit can open round three", async 
   const r = await runStyleRounds({
     identity: { title_ru: "Пример" },
     depth: "min",
-    sources: [],
+    sources: [{source_uid:"a",source_provider:"OpenAlex"}],
     set,
     previous,
     aliases: [],

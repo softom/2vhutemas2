@@ -1,3 +1,4 @@
+import {sourceWeight} from "./sourceAuthority.ts";
 import { axisCoverage } from "./axisCoverage.ts";
 import { loadEntityLinks } from "./publicCard.ts";
 import { sql } from "./db.ts";
@@ -18,16 +19,23 @@ export async function publishedStyleEvidence(id: number) {
     }))
   );
   const ids = [...new Set(evidence.map((p) => p.source_id))];
+  const sites=await sql<Row>`select distinct v->>'text_value' as url from app.links l
+    join app.link_roles lr on lr.id=l.role_id and lr.code in ('architect','author')
+    join app.entities author on author.id=case when l.from_entity_id=${id} then l.to_entity_id else l.from_entity_id end
+    join app.revisions r on r.id=author.published_revision_id
+    cross join lateral jsonb_array_elements(r.snapshot->'values') v
+    join app.parameters p on p.id=(v->>'parameter_id')::uuid and p.code='website_url'
+    where ${id} in(l.from_entity_id,l.to_entity_id) and l.status<>'archived'`;
   const urls = ids.length
-    ? await sql<Row>`select e.id::text as uid,v->>'text_value' as url
+    ? await sql<Row>`select e.id::text as uid,t.code entity_type, fields.url
   from app.entities e join app.revisions r on r.id=e.published_revision_id
-  cross join lateral jsonb_array_elements(r.snapshot->'values') v
-  join app.parameters p on p.id=(v->>'parameter_id')::uuid and p.code='url'
-  where e.id=any(${ids}::bigint[]) and v->>'text_value' is not null`
+  join app.entity_types t on t.id=(r.snapshot->'entity'->>'type_id')::uuid
+  left join lateral (select v->>'text_value' as url from jsonb_array_elements(r.snapshot->'values') v join app.parameters p on p.id=(v->>'parameter_id')::uuid where p.code='url') fields on true
+  where e.id=any(${ids}::bigint[])`
     : [];
-  return { evidence, urls };
+  return { evidence, urls, sites:sites.map(s=>s.url) };
 }
-type Published = { evidence: Row[]; urls: Row[] };
+type Published = { evidence: Row[]; urls: Row[]; sites?: string[] };
 function address(raw: unknown) {
   try {
     const u = new URL(String(raw));
@@ -62,6 +70,13 @@ export function combinedStyleCoverage(
   }
   for (const row of published?.urls || []) join("entity:" + row.uid, row.url);
   for (const row of sources) if (row.source_uid) join("corpus:" + row.source_uid, row.source_url);
+  const weights = new Map<string, number>();
+  function rate(key: string,row: Row) {
+    const uid = root(key);
+    weights.set(uid, Math.max(weights.get(uid) || 0,sourceWeight(row,published?.sites)));
+  }
+  for (const row of published?.urls || []) rate("entity:"+row.uid,row);
+  for (const row of sources) rate("corpus:"+row.source_uid,row);
   const evidence = (published?.evidence || []).map((p) => ({
     ...p,
     source_id: root("entity:" + p.source_id),
@@ -69,5 +84,5 @@ export function combinedStyleCoverage(
   for (const p of proposals) {
     if (p.source_id) evidence.push({ ...p, source_id: root("corpus:" + p.source_id) });
   }
-  return axisCoverage(evidence, task);
+  return axisCoverage(evidence.map(p=>({...p,weight:weights.get(p.source_id) ?? sourceWeight({})})), task);
 }

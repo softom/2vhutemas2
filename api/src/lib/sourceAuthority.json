@@ -1,0 +1,40 @@
+{
+  "defaultWeight": 0.25,
+  "rules": [
+    {
+      "weight": 1,
+      "domains": [
+        "doi.org",
+        "openalex.org",
+        "archdaily.com",
+        "dezeen.com",
+        "domusweb.it",
+        "elcroquis.es",
+        "architectural-review.com",
+        "metalocus.es",
+        "architizer.com",
+        "archi.ru",
+        "prorus.ru"
+      ],
+      "providers": [
+        "OpenAlex"
+      ],
+      "entityTypes": [
+        "book"
+      ],
+      "officialArchitectSite": true
+    },
+    {
+      "weight": 0.5,
+      "domains": [
+        "wikipedia.org",
+        "theguardian.com",
+        "nytimes.com",
+        "artguide.com",
+        "arzamas.academy",
+        "rbc.ru",
+        "skillbox.ru"
+      ]
+    }
+  ]
+}

@@ -39,6 +39,13 @@ export function SetResearchPanel({entityId,set,sets,beforeStart,onRevision,onAcc
    {plan?.modes&&<p>Источников найдено {plan.total_sources}, релевантных {plan.relevant_sources}. В них {plan.input_chars.toLocaleString()} символов. {plan.reason}</p>}
   </fieldset>}
   <div className="row"><button type="button" className="ghost" disabled={busy||running||!set.research_enabled||!taskId} onClick={()=>void start('collect')}>Собрать источники</button>{style&&<button type="button" className="ghost" disabled={busy||running||!set.research_enabled||!taskId||!data?.sources.length} onClick={()=>void start('collect','max')}>Доискать источники</button>}<button type="button" className="ghost" disabled={busy||running||!set.research_enabled||!taskId||!data?.sources.length} onClick={()=>void start('analyze')}>Определить при помощи LLM</button>{(result?.failed_parts>0||result?.cycle&&!result.cycle.finished)&&<button type="button" className="ghost" disabled={busy||running||!set.research_enabled||taskId!==result.task_id} onClick={()=>void start('resume',result.budget?.depth||'medium')}>Доделать · {result.failed_parts?`частей: ${result.failed_parts} из ${result.parts}`:`раунд ${result.cycle.round}`}</button>}<button type="button" className="ghost" disabled={busy||running||!result} onClick={()=>void start('clear')}>Очистить предложения LLM</button>{actions?.(busy||running)}</div>
+  {style && plan?.coverage?.axes?.some((a:any)=>typeof a.weighted_sources==='number') &&
+   <ul aria-label="Покрытие осей">{plan.coverage.axes.map((a:any)=><li key={a.axis}>
+    {({art_epochs:'Эпоха',art_styles:'Направления и стили',form_method:'Методы',morphological_trait:'Признаки'} as Record<string,string>)[a.axis]}
+    {' · '+a.weighted_sources.toLocaleString('ru-RU')+' из '+a.min_sources.toLocaleString('ru-RU')+' · источников '+a.sources}
+    {a.min_concepts>0?' · понятий '+a.concepts+' из '+a.min_concepts:''}
+    {a.sufficient?' · порог достигнут':' · нужен добор'}
+   </li>)}</ul>}
   {plan&&!style&&<p className="hint">Следующий анализ: {plan.calls} запрос(а), максимум {plan.max_calls}; {plan.selected_chars.toLocaleString()} из {plan.input_chars.toLocaleString()} символов; источников {plan.analyzed_sources}, посторонних исключено {plan.excluded_unrelated}. Выбираются тематические фрагменты, полный корпус сохранён. Стоимость зависит от тарифа модели; автоматического полного прохода нет.</p>}
   {result?.cycle?.history?.length>0&&<ul>{result.cycle.history.map((h:any)=><li key={h.round}>Раунд {h.round} · источников {h.source_ids.length} · проанализировано {h.analyzed_source_ids.length} · предложений {h.accepted}</li>)}</ul>}
   <div className="research-progress" aria-live="polite" aria-atomic="true">

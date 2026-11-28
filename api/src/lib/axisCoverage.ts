@@ -7,6 +7,7 @@ export const thresholdFields = [
   "m_trait_concepts",
 ] as const;
 type Evidence = {
+  weight?: number;
   axis?: string;
   source_id?: string | number;
   concept_id?: string | number | null;
@@ -17,13 +18,13 @@ type Evidence = {
 export function axisCoverage(evidence: Evidence[], task: Record<string, unknown>) {
   function threshold(key: typeof thresholdFields[number]) {
     const value = task[key];
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    if (typeof value !== "number" || !Number.isFinite(value) || (key.endsWith("concepts") && !Number.isInteger(value)) || value < 1) {
       throw new Error("Некорректный порог исследования " + key);
     }
     return value;
   }
   function count(axis: string, minSources: number, minConcepts = 0) {
-    const sources = new Set<string>(), concepts = new Set<string>(), positive = new Set<string>();
+    const sources = new Map<string,number>(), concepts = new Set<string>(), positive = new Set<string>();
     for (const item of evidence) {
       if (
         item.evidence_warning || item.polarity_warning || item.axis !== axis || !item.source_id || !item.concept_id ||
@@ -36,18 +37,20 @@ export function axisCoverage(evidence: Evidence[], task: Record<string, unknown>
           "classification_negation",
         ].includes(item.relation || "")
       ) continue;
-      sources.add(String(item.source_id));
+      const uid = String(item.source_id);
+      sources.set(uid, Math.max(sources.get(uid) || 0, item.weight ?? 0.25));
       if (item.relation !== "classification_negation") positive.add(String(item.source_id));
       concepts.add(String(item.concept_id));
     }
+    const weighted_sources = [...sources.values()].reduce((sum,w)=>sum+w,0);
     return {
-      axis,
+      axis, weighted_sources,
       sources: sources.size,
       positive_sources: positive.size,
       concepts: concepts.size,
       min_sources: minSources,
       min_concepts: minConcepts,
-      sufficient: sources.size >= minSources && concepts.size >= minConcepts,
+      sufficient: weighted_sources >= minSources && concepts.size >= minConcepts,
     };
   }
   const axes = [
