@@ -49,6 +49,23 @@ export default function PageEditor() {
   </section>;
 }
 
+function LayoutExamples({id}: {id:string}) {
+  const [items,setItems]=useState<{name:string;path:string}[]>();
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    const ctrl=new AbortController();
+    request<{name:string;path:string}[]>("/admin/layouts/"+id+"/examples",{signal:ctrl.signal})
+      .then(value=>{if (!ctrl.signal.aborted) setItems(value);})
+      .catch(e=>{if (!ctrl.signal.aborted) setError(errorText(e));});
+    return ()=>ctrl.abort();
+  },[id]);
+  return <section><h2>Примеры страниц</h2>
+    {error ? <p role="alert">{error}</p> : !items ? <p>Загрузка…</p> : items.length ?
+      <ul>{items.map(item=><li key={item.path}><a href={item.path} target="_blank" rel="noreferrer">{item.name}</a></li>)}</ul> :
+      <p>Опубликованных страниц с этим макетом пока нет.</p>}
+  </section>;
+}
+
 function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; typeId: string; catalog: Catalog; onCreated: (l: Layout) => void; onAssigned: () => Promise<void>}) {
   const sourceRoot = page.id === "39ee9267-1a0e-4928-b608-24bf91f68105" ? catalog.types.find(t => t.code === "news")?.id : sectionSources[page.id];
   const versions = catalog.layouts.filter(l => l.page_id === page.id);
@@ -129,6 +146,7 @@ function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; type
       {layout && chosen !== active && <button disabled={busy} onClick={assign}>
         {typeId ? "Применить к типу карточки" : "Применить к странице"}</button>}
     </div>
+    {layout && <LayoutExamples key={layout.id + ":" + active} id={layout.id}/>}
     {layout && chosen === active && <p>Изменения сетки сразу видны на всех страницах с этим макетом.</p>}
     {ready && <p>Действующий макет: {versions.find(l=>l.id===active)?.name ?? "не назначен"}{inherited ? " (унаследован)" : ""}</p>}
     {error && <p role="alert">{error}</p>}

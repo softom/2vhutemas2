@@ -1,3 +1,4 @@
+import { sectionPages } from "../lib/sectionLayouts.ts";
 import { newsOrder } from "../lib/news.ts";
 import { entities } from "./entities.ts";
 import { expandSelection } from "../lib/sectionPattern.ts";
@@ -87,6 +88,31 @@ layoutAdmin.get(
   "/type_presentations/:id/layout",
   async (c) => c.json(await getCardLayout(uuid(c.req.param("id")))),
 );
+layoutAdmin.get("/layouts/:id/examples", async c => {
+  const id = uuid(c.req.param("id"));
+  const [layout] = await sql<{page_id:string; name:string; current_layout_id:string|null}>`
+    select l.page_id,p.name,p.current_layout_id from app.layouts l join app.pages p on p.id=l.page_id where l.id=${id}`;
+  if (!layout) missing();
+  if (layout.page_id !== CARD_PAGE_ID) {
+    const entry = Object.entries(sectionPages).find(([,page])=>page.id===layout.page_id);
+    if (!entry || layout.current_layout_id !== id) return c.json([]);
+    const path=entry[0];
+    return c.json(path==="/news" ? [{name:"Главная",path:"/"},{name:layout.name,path}] : [{name:layout.name,path}]);
+  }
+  const examples = await sql<{id:string;name:string}>`
+    with recursive effective as (
+      select t.id,coalesce(p.layout_id,${layout.current_layout_id}::uuid) as layout_id
+      from app.entity_types t left join app.type_presentations p on p.type_id=t.id and p.mode='card'
+      where t.parent_id is null
+      union all
+      select t.id,coalesce(p.layout_id,parent.layout_id)
+      from effective parent join app.entity_types t on t.parent_id=parent.id
+      left join app.type_presentations p on p.type_id=t.id and p.mode='card'
+    )
+    select e.id,e.title_ru as name from app.read_entities(false) e
+    join effective t on t.id=e.type_id where t.layout_id=${id} and e.is_published order by e.id limit 3`;
+  return c.json(examples.map(e=>({name:e.name,path:"/entities/"+e.id})));
+});
 // Preview reads the same public catalogue as the site, including publication and archive rules.
 layoutAdmin.get("/layouts/:id/selection-preview", async (c) => {
   const layout = await readLayout(uuid(c.req.param("id"))) ?? missing();
