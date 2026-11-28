@@ -1,4 +1,4 @@
-import { axisCoverage } from "./axisCoverage.ts";
+import {combinedStyleCoverage,publishedStyleEvidence} from "./publishedStyleCoverage.ts";
 import { analysisPlan, type Depth } from "./researchBudget.ts";
 import { discoverAliases, relevantCount } from "./discoverAliases.ts";
 import { firstStyleSources } from "./styleSourceQuota.ts";
@@ -13,6 +13,7 @@ type Options = {
   set: Row;
   sources: Row[];
   previous?: Row;
+  published?: Awaited<ReturnType<typeof publishedStyleEvidence>>;
   depth: Depth;
   caller: Caller;
   progress: (p: ResearchProgress) => void;
@@ -30,7 +31,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
   if (
     prev?.cycle?.finished && (prev.cycle.known_uids || []).length === o.sources.length &&
     o.sources.every((s) => prev.cycle.known_uids.includes(s.source_uid))
-  ) return prev;
+  ) return o.published?{...prev,coverage:combinedStyleCoverage(o.published,prev.proposals,o.sources,set.task)}:prev;
   const continuing = prev?.cycle && !prev.cycle.finished;
   const cycle: Row = continuing ? structuredClone(prev.cycle) : {
     round: 1,
@@ -90,7 +91,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       received: cycle.baseReceived + r.received,
       rejected: cycle.baseRejected + r.rejected,
       rejected_proposals: [...rejectedRows, ...r.rejected_proposals],
-      coverage: axisCoverage(all, set.task),
+      coverage: combinedStyleCoverage(o.published,all,sources,set.task),
     };
   }
   while (true) {
@@ -101,6 +102,14 @@ export async function runStyleRounds(o: Options): Promise<Row> {
         const seen = new Set(cycle.seen);
         batch = firstStyleSources(eligible().filter((s) => !seen.has(s.source_uid)), [], names());
       } else {
+        const coverage=combinedStyleCoverage(o.published,proposals,sources,set.task);
+        const targets=coverage.deficient_axes.filter(axis=>round===2||axis==="art_epochs"||axis==="art_styles");
+        if(JSON.stringify(cycle.target)!==JSON.stringify(targets))cycle.queries=null;
+        cycle.target=targets;
+        if(!cycle.target.length){
+          const reason="Добор не требуется по текущему покрытию осей";
+          return {...combine(empty()),cycle:{...cycle,finished:true,reason,known_uids:sources.map(s=>s.source_uid)},warnings:[reason]};
+        }
         const known = new Set(sources.map((s) => s.source_uid));
         const collected = await gather(
           {

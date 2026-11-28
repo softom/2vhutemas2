@@ -2,7 +2,7 @@ import {firstStyleSources} from '../lib/styleSourceQuota.ts';
 import {isExcludedResearchRow} from '../lib/researchSourcePolicy.ts';
 import {runStyleRounds} from '../lib/styleRounds.ts';
 import {readConstructionYear} from '../lib/dataLayer.ts';
-import {axisCoverage} from '../lib/axisCoverage.ts';
+import {combinedStyleCoverage,publishedStyleEvidence} from '../lib/publishedStyleCoverage.ts';
 import {AXES,resolveConcept} from '../lib/classificationValidation.ts';
 import {saveRevision} from '../lib/records.ts';
 import {preflight,presets,type Depth} from '../lib/researchBudget.ts';
@@ -65,8 +65,8 @@ setResearch.get('/:id/plan',async c=>{
  const summary=preflight(data.sources,set,names);
  const firstRound=set.code==='style_solutions'?preflight(firstStyleSources(data.sources.filter((s:Record<string,any>)=>!isExcludedResearchRow(s)),[],names),set,names):undefined;
  const previous=data.state.results?.[set.id];
- const coverage=set.code==='style_solutions'&&previous?.task_id===set.task.id?axisCoverage(previous.proposals||[],set.task):undefined;
- return c.json({...summary,first_round:firstRound,coverage,coverage_complete:coverage?previous.failed_parts===0:undefined,identity:set.code==='style_solutions'?{...e,key,aliases:variants}:undefined});
+ const coverage=set.code==='style_solutions'?combinedStyleCoverage(await publishedStyleEvidence(id),previous?.task_id===set.task.id?previous.proposals:[],data.sources,set.task):undefined;
+ return c.json({...summary,first_round:firstRound,coverage,coverage_complete:coverage?previous?.failed_parts===0:undefined,identity:set.code==='style_solutions'?{...e,key,aliases:variants}:undefined});
 });
 setResearch.post('/:id/clear',async c=>{
  const actor=permit(c.get('principal'),'edit'),id=entityId(c.req.param('id')),input=await c.req.json();
@@ -135,9 +135,15 @@ setResearch.post('/:id/:action',async c=>{
     if(!changed.length)throw Error('Исследование уже заменено');
    });
   };
-  try{result=action==='collect'?await gather(prepared.identity,set,prepared.sources,caller,progress,depth,prepared.state.results?.[set.id]):set.code==='style_solutions'&&(action!=='resume'||prepared.prior?.cycle)?await runStyleRounds({
-   identity:prepared.identity,set,sources:prepared.sources,previous:prepared.state.results?.[set.id],depth:prepared.state.depth,caller,progress,save:checkpoint,aliases:prepared.state.discovered_aliases||[]
-  }):await analyzeSet(prepared.title,set,prepared.sources,caller,progress,[prepared.identity.title_ru,prepared.identity.title_en,prepared.identity.title_original,...prepared.identity.aliases],prepared.state.depth,prepared.prior,checkpoint);}
+  try{
+   const published=set.code==='style_solutions'?await publishedStyleEvidence(id):undefined;
+   const previous=prepared.state.results?.[set.id];
+   const collectionContext=published?{...previous,target_axes:combinedStyleCoverage(published,previous?.task_id===set.task.id?previous.proposals:[],prepared.sources,set.task).deficient_axes}:previous;
+   result=action==='collect'?await gather(prepared.identity,set,prepared.sources,caller,progress,depth,collectionContext):set.code==='style_solutions'&&(action!=='resume'||prepared.prior?.cycle)?await runStyleRounds({
+   identity:prepared.identity,published,set,sources:prepared.sources,previous:prepared.state.results?.[set.id],depth:prepared.state.depth,caller,progress,save:checkpoint,aliases:prepared.state.discovered_aliases||[]
+  }):await analyzeSet(prepared.title,set,prepared.sources,caller,progress,[prepared.identity.title_ru,prepared.identity.title_en,prepared.identity.title_original,...prepared.identity.aliases],prepared.state.depth,prepared.prior,checkpoint);
+   if(published&&action==='resume'&&!result.cycle)result.coverage=combinedStyleCoverage(published,result.proposals,prepared.sources,set.task);
+  }
   catch(e){result={error:String(e).slice(0,500)};log('error',caller.requestId,'Исследование набора не завершено',{entity_id:id,error:String(e)});}
   for(const warning of result.warnings||[])addLog(id,caller.requestId,warning,'warning');
   addLog(id,caller.requestId,result.error?'Задание завершилось ошибкой: '+result.error:action!=='collect'?`Анализ завершён: получено ${result.received||0}, принято ${result.proposals?.length||0}, отклонено ${result.rejected||0}, ошибок частей ${result.failed_parts||0}`:`Сбор завершён: источников ${result.sources?.length||0}, полученных текстов ${result.sources?.filter((s:any)=>s.source_text).length||0}`,result.error?'error':'info');
