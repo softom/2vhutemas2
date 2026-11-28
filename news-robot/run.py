@@ -248,7 +248,17 @@ def main() -> int:
                     help="переоценить промежуточную базу новостей за 30 дней текущим промптом отбора")
     ap.add_argument("--prepare", action="store_true",
                     help="подготовить новости из стека: перевод, текст, сверка (cron каждую минуту)")
+    ap.add_argument("--findings", metavar="CHANNEL", help="Разовый сбор Находок v1: ID ленты, wowhaus или openalex:ISSN")
+    ap.add_argument("--actor-uid", default=os.environ.get("NEWS_ROBOT_ACTOR_UID"), help="UID исполнителя шага 1")
+    ap.add_argument("--finding-limit", type=int, default=100)
+    ap.add_argument("--finding-store", type=Path, help="Каталог версий (по умолчанию .state/findings)")
     args = ap.parse_args()
+    if args.findings:
+        from robot.findings import collect
+        if not args.actor_uid:
+            ap.error("Укажите --actor-uid или NEWS_ROBOT_ACTOR_UID")
+        print(collect(ROOT, args.findings, args.actor_uid, args.finding_limit, args.finding_store))
+        return 0
 
     if args.candidates or args.propose or args.include or args.once or args.reject:
         return candidates_command(args)

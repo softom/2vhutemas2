@@ -142,10 +142,12 @@ class Fetcher:
         return robots is None or robots.allowed(path)
 
     def get(self, url: str, etag: str | None = None, modified: str | None = None,
-            check_robots: bool = True) -> Response:
+            check_robots: bool = True, *, bearer_token: str | None = None) -> Response:
         if check_robots and not self.allowed(url):
             raise FetchError(url, "запрещено robots.txt")
         headers = {}
+        if bearer_token:
+            headers["Authorization"] = "Bearer " + bearer_token
         if etag:
             headers["If-None-Match"] = etag
         if modified:

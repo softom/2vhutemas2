@@ -85,9 +85,12 @@ class Item:
     images: list[dict] = field(default_factory=list)
     republished_from: str | None = None
 
+    summary_html: str | None = None
+
     def to_dict(self) -> dict:
         d = asdict(self)
         d.pop("content_html")
+        d.pop("summary_html")
         return d
 
 
@@ -142,7 +145,7 @@ class NotAFeed(Exception):
     pass
 
 
-def parse(source: dict, body: bytes, headers: dict[str, str]) -> list[Item]:
+def parse(source: dict, body: bytes, headers: dict[str, str], *, finding: bool = False) -> list[Item]:
     """Материалы ленты. Пустая, но настоящая лента (arXiv в выходные) — пустой список, не ошибка."""
     feed = feedparser.parse(body, response_headers={k.lower(): v for k, v in headers.items()})
     if not feed.entries and not feed.version:
@@ -162,7 +165,8 @@ def parse(source: dict, body: bytes, headers: dict[str, str]) -> list[Item]:
             source_id=source["id"],
             url=canonical(url),
             title=title,
-            summary=summary[:1200],
+            summary=summary if finding else summary[:1200],
+            summary_html=entry.get("summary") if finding else None,
             published=_published(entry),
             author=entry.get("author"),
             content_html=content_html,
