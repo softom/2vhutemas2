@@ -1,3 +1,4 @@
+import {thresholdFields} from './axisCoverage.ts';
 import {sql,transaction,type Tx} from './db.ts';
 import {ApiError} from './errors.ts';
 const fail=(message:string)=>{throw new ApiError('validation_failed',message);};
@@ -46,9 +47,22 @@ export async function updateSetConfiguration(id:string|null,input:any,actor:stri
   for(const x of input.tasks||[]){
    if(!x.title?.trim()||!x.instruction?.trim())fail('Нужны название и инструкция задания');
    if(!Number.isInteger(x.max_calls??2)||(x.max_calls??2)<1||(x.max_calls??2)>5||!Number.isInteger(x.max_source_chars??60000)||(x.max_source_chars??60000)<1000||(x.max_source_chars??60000)>200000)fail('Бюджет: 1–5 запросов и 1000–200000 символов');
-   if(x.model_name&&x.model_name!==Deno.env.get('INTAKE_RESEARCH_MODEL')&&x.model_name!=='perplexity/sonar-pro')fail('Модель не разрешена сервером');
-   if(x.id){const r=await tx`update app.parameter_set_research_tasks set title=${x.title},instruction=${x.instruction},sort_order=${x.sort_order??0},enabled=${x.enabled??true},model_name=${x.model_name??null},max_calls=${x.max_calls??2},max_source_chars=${x.max_source_chars??60000} where id::text=${x.id} and set_id=${set.id} returning id`;if(!r.length)fail('Задание не принадлежит набору');}
-   else await tx`insert into app.parameter_set_research_tasks(set_id,title,instruction,sort_order,enabled,model_name,max_calls,max_source_chars) values(${set.id},${x.title},${x.instruction},${x.sort_order??0},${x.enabled??true},${x.model_name??null},${x.max_calls??2},${x.max_source_chars??60000})`;
+   if(x.model_name&&x.model_name!==Deno.env.get('INTAKE_RESEARCH_MODEL')&&x.model_name!=='perplexity/sonar-pro'){
+    const [existing]=await tx`select id from app.parameter_set_research_tasks where set_id=${set.id} and id::text=${x.id??''} and model_name=${x.model_name}`;
+    if(!existing)fail('Модель не разрешена сервером');
+   }
+   for(const field of thresholdFields){
+    if(Object.hasOwn(x,field)&&(!Number.isSafeInteger(x[field])||x[field]<1||x[field]>2147483647))fail('Порог должен быть положительным целым: '+field);
+   }
+   const [task]=x.id
+    ? await tx<any>`update app.parameter_set_research_tasks set title=${x.title},instruction=${x.instruction},sort_order=${x.sort_order??0},enabled=${x.enabled??true},model_name=${x.model_name??null},max_calls=${x.max_calls??2},max_source_chars=${x.max_source_chars??60000} where id::text=${x.id} and set_id=${set.id} returning id`
+    : await tx<any>`insert into app.parameter_set_research_tasks(set_id,title,instruction,sort_order,enabled,model_name,max_calls,max_source_chars) values(${set.id},${x.title},${x.instruction},${x.sort_order??0},${x.enabled??true},${x.model_name??null},${x.max_calls??2},${x.max_source_chars??60000}) returning id`;
+   if(!task)fail('Задание не принадлежит набору');
+   if(thresholdFields.some(k=>Object.hasOwn(x,k)))await tx`update app.parameter_set_research_tasks set
+    n_epoch=coalesce(${x.n_epoch??null}::int,n_epoch), n_style=coalesce(${x.n_style??null}::int,n_style),
+    m_method_sources=coalesce(${x.m_method_sources??null}::int,m_method_sources), m_method_concepts=coalesce(${x.m_method_concepts??null}::int,m_method_concepts),
+    m_trait_sources=coalesce(${x.m_trait_sources??null}::int,m_trait_sources), m_trait_concepts=coalesce(${x.m_trait_concepts??null}::int,m_trait_concepts)
+    where id=${task.id}`;
   }
   for(const x of input.profiles||[]){
    if(!/^[a-z]{2,3}(-[A-Za-z0-9]+)*$/.test(x.language_tag||'')||!x.query_template?.includes('{title}')||x.query_template.length>1000||/\{(?!title\}|set_title\})/.test(x.query_template))fail('Неверный язык или шаблон запроса');

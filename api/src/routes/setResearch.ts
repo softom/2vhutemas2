@@ -1,3 +1,4 @@
+import {axisCoverage} from '../lib/axisCoverage.ts';
 import {AXES,resolveConcept} from '../lib/classificationValidation.ts';
 import {saveRevision} from '../lib/records.ts';
 import {preflight,presets,type Depth} from '../lib/researchBudget.ts';
@@ -57,7 +58,9 @@ setResearch.get('/:id/plan',async c=>{
  const key=identityKey(e),saved=data.state.name_review;
  const variants=set.code==='style_solutions'?(c.req.query('custom_aliases')==='1'?aliases(c.req.queries('alias')||[]):saved?.key===key?saved.aliases:[]):[];
  const summary=preflight(data.sources,set,[e.title_ru,e.title_en,e.title_original,...variants]);
- return c.json({...summary,identity:set.code==='style_solutions'?{...e,key,aliases:variants}:undefined});
+ const previous=data.state.results?.[set.id];
+ const coverage=set.code==='style_solutions'&&previous?.task_id===set.task.id?axisCoverage(previous.proposals||[],set.task):undefined;
+ return c.json({...summary,coverage,coverage_complete:coverage?previous.failed_parts===0:undefined,identity:set.code==='style_solutions'?{...e,key,aliases:variants}:undefined});
 });
 setResearch.post('/:id/clear',async c=>{
  const actor=permit(c.get('principal'),'edit'),id=entityId(c.req.param('id')),input=await c.req.json();

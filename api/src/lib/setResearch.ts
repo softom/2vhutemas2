@@ -1,3 +1,4 @@
+import {axisCoverage} from './axisCoverage.ts';
 import {canonicalZones} from './attributionZones.ts';
 import type {Depth} from './researchBudget.ts';
 import {analysisPlan} from './researchBudget.ts';
@@ -199,5 +200,6 @@ export async function analyzeSet(title:string,set:Row,sources:Row[],caller:Calle
  }));
  const failedSave=outcomes.find(r=>r.status==='rejected');
  if(failedSave?.status==='rejected')throw failedSave.reason;
- return snapshot();
+ const result=snapshot();
+ return set.code==='style_solutions' ? {...result,coverage:axisCoverage(proposals,set.task),coverage_complete:pending.size===0} : result;
 }
