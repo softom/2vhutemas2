@@ -16,8 +16,10 @@ import { changeArchiveStatus } from "./entities.ts";
 import { sql, transaction } from "../lib/db.ts";
 import { loadIntake } from "./entityIntake.ts";
 import { selection } from "./newsSelection.ts";
+import { editor, recoverEditorQueue } from "./newsEditor.ts";
 export const newsRobot = new Hono<AppEnv>();
 newsRobot.route("/selection", selection);
+newsRobot.route("/editor", editor);
 
 const ROOT = Deno.env.get("NEWS_ROBOT_DIR") ?? "/news-robot";
 const RUN_ID = /^\d{8}-\d{6}$/;
@@ -492,7 +494,7 @@ newsRobot.get("/runs/:id/view", async (c) => {
 for (const route of ["/queue", "/regenerate"]) {
   newsRobot.use(route, async (_c, next) => {
     const file = await Deno.open(`${ROOT}/inbox/release.lock`, {create:true, write:true});
-    try { await file.lock(true); await next(); } finally { file.close(); }
+    try { await file.lock(true); await recoverEditorQueue(); await next(); } finally { file.close(); }
   });
 }
 newsRobot.post("/queue", async (c) => {
@@ -502,13 +504,15 @@ newsRobot.post("/queue", async (c) => {
   const q = await readQueue();
   const key = String(body?.story_key ?? "");
   if (!STORY.test(key)) throw new ApiError("validation_failed", "Неверная история");
-  const taken = new Set(q.items.filter((i) => i.story_key !== key).map((i) => `${i.date} ${i.time}`));
   // Вышедшая новость закреплена: её не переносят, не снимают и не сдвигают обменом (2026-10-05:
   // обмен с уже вышедшей Levanger увёл её в стеке на другой день, а Astra вышла в прошедший слот).
   const published = async (k: string) =>
     (await readJson<Row>(`${ROOT}/state/prepared/${k}.json`))?.publication === "вышла";
   const prepared = await readJson<Row>(`${ROOT}/state/prepared/${key}.json`);
   const entityId = Number(prepared?.entity_id);
+  if (q.items.some(i => i.story_key === key && "editor_order" in i) ||
+      (body?.swap_with && q.items.some(i => i.story_key === body.swap_with && "editor_order" in i)))
+    throw new ApiError("version_conflict", "Откройте Досье и Анализ редактора для этой редакции");
   if (body?.action === "approve") {
     const item = q.items.find(i => i.story_key === key);
     const [row] = await sql`select working_revision_id,status from app.entities where id=${entityId || 0}`;
@@ -520,24 +524,7 @@ newsRobot.post("/queue", async (c) => {
     item.keep_manual_revision = body.keep_manual === true ? String(body.revision_id) : undefined;
     item.approved_revision_id = String(body.revision_id);
   } else if (body?.action === "add") {
-    if (q.items.some((i) => i.story_key === key)) throw new ApiError("duplicate", "История уже в стеке");
-    const now = moscowNow().toISOString().slice(0, 16).replace("T", " ");
-    const free = q.days.flatMap((d) => q.times.map((t) => `${d} ${t}`)).find((s) => !taken.has(s) && s > now);
-    if (!free) throw new ApiError("validation_failed", "Свободных слотов на ближайшие дни нет");
-    const [date, time] = free.split(" ");
-    const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 300) : undefined);
-    if (entityId) {
-      const [row] = await sql`select status from app.entities where id=${entityId}`;
-      if (row?.status === "archived") {
-        requirePermission(principal, "create_delete");
-        await transaction(principal.contributorId, tx => changeArchiveStatus(tx,entityId,principal.contributorId,"restore",undefined,true));
-      }
-    }
-    q.items.push({
-      story_key: key, run_id: str(body.run_id), title: str(body.title), topic: str(body.topic),
-      final: typeof body.final === "number" ? body.final : undefined, url: str(body.url),
-      date, time, added_at: new Date().toISOString(), by: principal.displayName,
-    });
+    throw new ApiError("version_conflict", "Постановка в Стек доступна после просмотра в Досье и Анализе редактора");
   } else if (body?.action === "move") {
     const date = String(body.date ?? ""), time = String(body.time ?? "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !q.times.includes(time)) {

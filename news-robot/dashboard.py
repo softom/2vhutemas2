@@ -112,48 +112,6 @@ def queue() -> dict:
     return q
 
 
-def save_queue(q: dict) -> None:
-    QUEUE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = QUEUE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"items": q["items"]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(QUEUE)
-
-
-def queue_action(body: dict) -> dict:
-    q = queue()
-    items = q["items"]
-    key = str(body.get("story_key", ""))
-    action = body.get("action")
-    taken = {(i["date"], i["time"]) for i in items if i["story_key"] != key}
-    if action == "add":
-        if any(i["story_key"] == key for i in items):
-            raise ValueError("история уже в стеке")
-        now_msk = datetime.now(MSK)
-        free = [(d, t) for d in q["days"] for t in q["times"]
-                if (d, t) not in taken and f"{d} {t}" > now_msk.strftime("%Y-%m-%d %H:%M")]
-        if not free:
-            raise ValueError("свободных слотов на ближайшие дни нет")
-        date, time = free[0]
-        items.append({"story_key": key, "run_id": body.get("run_id"), "title": body.get("title"),
-                      "topic": body.get("topic"), "final": body.get("final"), "url": body.get("url"),
-                      "date": date, "time": time, "added_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
-    elif action == "move":
-        date, time = str(body.get("date")), str(body.get("time"))
-        if time not in q["times"]:
-            raise ValueError("время — только из слотов выхода")
-        other = next((i for i in items if i["date"] == date and i["time"] == time and i["story_key"] != key), None)
-        mine = next(i for i in items if i["story_key"] == key)
-        if other:  # слот занят — меняемся местами
-            other["date"], other["time"] = mine["date"], mine["time"]
-        mine["date"], mine["time"] = date, time
-    elif action == "remove":
-        q["items"] = [i for i in items if i["story_key"] != key]
-    else:
-        raise ValueError("action: add, move или remove")
-    q["items"].sort(key=lambda i: (i["date"], i["time"]))
-    save_queue(q)
-    return queue()
-
 
 def state_view() -> dict:
     st = State(STATE / "state.json")
@@ -205,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             if self.path == "/api/queue":
-                return self._send(200, queue_action(body))
+                return self._send(409, {"error": "Стек ведётся в редакторском экране сайта"})
             if self.path == "/api/inbox":
                 if body.get("action") not in ("judge", "decide", "propose"):
                     raise ValueError("action: judge, decide или propose")

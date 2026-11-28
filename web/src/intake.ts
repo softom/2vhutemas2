@@ -20,7 +20,8 @@ export const intake = {
  approve:(d:Dossier)=>request<Dossier>(`/entity-intake/${d.id}/approve`,{method:'POST',body:JSON.stringify({version:d.version,confirm:true,media_manifest:(d.publication_media??[]).map(m=>`${m.id}:${m.asset_id}:${m.revision_id}`).sort()})}),
  get:(id:string)=>request<Dossier>(`/entity-intake/${id}`),
  save:(d:Dossier)=>{const {history: _history,...input}=d;return request<Dossier>(`/entity-intake${d.version?"/"+d.id:""}`,{method:d.version?"PUT":"POST",body:JSON.stringify(input)});},
- seed:(key:string)=>key.startsWith("selection:")?
+ seed:(key:string)=>key.startsWith("dossier:")?
+   request<Dossier>(`/news-robot/editor/${encodeURIComponent(key.split(":")[1])}/catalog/${encodeURIComponent(key.split(":")[2])}`):key.startsWith("selection:")?
    request<Dossier>(`/news-robot/selection/catalog/${encodeURIComponent(key.slice(10))}`):
    request<Dossier>(`/news-robot/intake-seed/${encodeURIComponent(key)}`),
 };

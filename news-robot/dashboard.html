@@ -59,7 +59,7 @@ details summary{cursor:pointer}
   <div class="scroll"><table id="cands"></table></div>
 
   <h2 id="stack">Стек на публикацию</h2>
-  <p class="m">Слоты выхода — из настроек проекта. «В стек» ставит историю в ближайший свободный слот; выбор слота переносит её, занятый слот меняется местами. Публиковать по стеку будет планировщик — пока это план.</p>
+  <p class="m">Здесь показаны слоты выхода. Готовую редакцию утверждают и ставят в Стек на экране «Досье и Анализ редактора».</p>
   <div class="slots" id="slots"></div>
 
   <h2 id="sites">Сайты, которые мониторим</h2>
@@ -135,7 +135,7 @@ function renderNews() {
       ${n.more ? `<p class="m">${e(n.more)}</p>` : ""}
       ${(n.images || []).slice(1).map((i) => `<p class="m">${e(i.caption)}</p>`).join("")}
       ${[...(s.issues || []), ...(s.warnings || [])].map((x) => `<p class="warn">${e(x)}</p>`).join("")}
-      <p>${inStack.has(c.story_key) ? `<span class="ok">в стеке</span>` : `<button class="acc" data-stack="${e(c.story_key)}">В стек</button>`}</p></div></details>`;
+      <p>${inStack.has(c.story_key) ? `<span class="ok">в стеке</span>` : `<a href="https://2vhutemas.ru/robot/selection">К выбору новости</a>`}</p></div></details>`;
   }).join("") : (R.running ? `<p class="m">Тексты появятся по мере готовности.</p>` : "");
 
   const rows = R.candidates.length ? R.candidates : R.partial.map((p) => ({
@@ -150,20 +150,17 @@ function renderNews() {
       <td>${e(c.title_ru)}${written.has(c.story_key) ? ` <span class="pill ok">переведено</span>` : ""}<br>
         ${(c.sources || []).map((s) => `<a class="m" href="${e(s.url)}" target="_blank">${e(s.source)}</a>`).join(" · ")}</td>
       <td class="m">${e(c.reason)}</td><td>${c.partial ? "" : verdictButtons(c)}</td>
-      <td>${c.partial ? "" : inStack.has(c.story_key) ? `<span class="ok">в стеке</span>` : `<button data-stack="${e(c.story_key)}">В стек</button>`}</td></tr>`).join("");
+      <td>${c.partial ? "" : inStack.has(c.story_key) ? `<span class="ok">в стеке</span>` : `<a href="https://2vhutemas.ru/robot/selection">К выбору новости</a>`}</td></tr>`).join("");
 }
 
 function renderStack() {
   const q = S.queue, byslot = {};
   q.items.forEach((i) => byslot[i.date + " " + i.time] = i);
-  const options = q.days.flatMap((d) => q.times.map((t) => `${d} ${t}`));
   const dayName = (d) => new Date(d + "T12:00:00").toLocaleDateString("ru-RU", {weekday: "short", day: "numeric", month: "long"});
   $("slots").innerHTML = q.days.map((d) => `<div class="day"><b>${e(dayName(d))}</b>` + q.times.map((t) => {
     const it = byslot[d + " " + t];
     return `<div class="slot"><div class="t">${t}</div>` + (it
-      ? `<div>${e(it.title)}</div><div class="m">${e(TOPIC[it.topic] || "")} · оценка ${e(it.final)}</div>
-         <select data-move="${e(it.story_key)}">${options.map((o) => `<option ${o === d + " " + t ? "selected" : ""}>${o}</option>`).join("")}</select>
-         <button data-remove="${e(it.story_key)}">Снять</button>`
+      ? `<div>${e(it.title)}</div><div class="m">${e(TOPIC[it.topic] || "")} · оценка ${e(it.final)}</div>`
       : `<div class="empty">свободно</div>`) + `</div>`;
   }).join("") + `</div>`).join("");
   const outside = q.items.filter((i) => !q.days.includes(i.date));
@@ -255,13 +252,6 @@ document.addEventListener("click", async (ev) => {
   try {
     if (b.dataset.judge) {
       await api("/api/inbox", {action: "judge", run_id: runId, story_key: b.dataset.key, verdict: b.dataset.judge});
-    } else if (b.dataset.stack) {
-      const c = R.candidates.find((x) => x.story_key === b.dataset.stack) || {};
-      const n = R.news.find((x) => x.candidate.story_key === b.dataset.stack);
-      await api("/api/queue", {action: "add", story_key: b.dataset.stack, run_id: runId,
-        title: (n && n.news && n.news.title) || c.title_ru, topic: c.topic, final: c.final, url: ((c.sources || [])[0] || {}).url});
-    } else if (b.dataset.remove) {
-      await api("/api/queue", {action: "remove", story_key: b.dataset.remove});
     } else if (b.dataset.decide) {
       await api("/api/inbox", {action: "decide", domain: b.dataset.domain, decision: b.dataset.decide});
     } else if (b.id === "propose") {
@@ -276,11 +266,7 @@ document.addEventListener("click", async (ev) => {
 document.addEventListener("change", async (ev) => {
   if (ev.target.id === "run") { runId = ev.target.value; logNext = 0; logRows = []; return refresh(); }
   if (ev.target.id === "onlyProblems") return renderLog();
-  if (ev.target.dataset.move) {
-    const [date, time] = ev.target.value.split(" ");
-    try { await api("/api/queue", {action: "move", story_key: ev.target.dataset.move, date, time}); refresh(); }
-    catch (err) { alert(err.message); }
-  }
+
 });
 $("logbox").addEventListener("scroll", () => { const b = $("logbox"); follow = b.scrollTop + b.clientHeight >= b.scrollHeight - 20; });
 refresh();

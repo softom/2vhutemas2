@@ -339,13 +339,45 @@ def build_selected(root, path, actor, refresh):
         if read(path)[-1]["event"]["operation_uid"] != event["operation_uid"]:
             return None
         versions = [int(p.stem) for p in folder.glob("*.json") if p.stem.isdecimal()]
-        if versions and not refresh:
+        editorial = root / "inbox/news-editor" / (event["operation_uid"] + ".json")
+        state = read(editorial) if editorial.exists() else {}
+        analysis = (state.get("analyses") or [None])[-1]
+        collect = (analysis and analysis["data"]["outcome"] == "collect_more" and versions
+                   and analysis["inputs"][0]["version"] == max(versions))
+        if versions and not refresh and not collect:
             return None
         fetcher = Fetcher()
         try:
             fetcher.client.event_hooks["request"].append(providers.public_request)
             version = max(versions, default=0) + 1
             result = build(root, entry, actor, version, folder, fetcher)
+            previous = read(folder / f"{max(versions)}.json") if versions else {}
+            additions = previous.get("editor_fragments", [])[:]
+            if collect:
+                result["record"]["inputs"].append(ref(analysis))
+                supplement = state.get("supplements", {}).get(analysis["operation_uid"])
+                if supplement:
+                    url = supplement["url"]
+                    if supplement["pdf"]:
+                        from pypdf import PdfReader
+                        pdf = root / "inbox/editor-pdf" / (str(UUID(analysis["operation_uid"])) + ".pdf")
+                        for n, page in enumerate(PdfReader(pdf).pages[:12], 1):
+                            text = (page.extract_text() or "").strip()
+                            if text:
+                                additions.append(providers.fragment(url, f"PDF редакции · страница {n}", text, "adds", "full"))
+                    else:
+                        try:
+                            row = providers.primary_page(url, fetcher)
+                            if row:
+                                additions.append({**row, "role": "adds"})
+                        except (FetchError, ValueError):
+                            result["record"]["data"]["gaps"].append("Дополнительный источник не прочитан: " + url)
+                result["record"]["data"]["questions"].extend(analysis["data"]["notes"])
+            if additions:
+                result["editor_fragments"] = additions
+                result["fragments"].extend(additions)
+                evidence, claims, result["claim_map"] = map_claims(result["fragments"])
+                result["record"]["data"].update(evidence=evidence, claims=claims)
             save(folder / f"{version}.json", result)
             return ref(result["record"])
         finally:

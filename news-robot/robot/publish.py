@@ -310,6 +310,16 @@ def run(root: Path, log, now_all: bool = False, only: set[str] | None = None, ll
         key = q["story_key"]
         if only and key not in only:
             continue
+        if q.get("editor_order"):
+            release = q.get("release") or {}
+            if release.get("data", {}).get("status") == "scheduled" and f"{q['date']} {q['time']}" <= now_msk:
+                try:
+                    operation = str(uuid.uuid5(uuid.UUID(release["operation_uid"]), "publish"))
+                    api.call("POST", f"/news-robot/editor/{q['editor_order']}/release", json={"operation_uid": operation})
+                    done += 1
+                except (ApiFailure, httpx.HTTPError) as e:
+                    log("warn", "publish", "Редакция осталась в Стеке", story=key, error=str(e)[:200])
+            continue
         with release_lock(root):
             items = (_read(root / "inbox" / "queue.json") or {}).get("items", [])
             q = next((item for item in items if item["story_key"] == key), None)
@@ -348,8 +358,8 @@ def run(root: Path, log, now_all: bool = False, only: set[str] | None = None, ll
                 if now_all or f"{q['date']} {q['time']}" <= now_msk:
                     current = api.call("GET", f"/entities/{rec['entity_id']}")
                     revision = current["latest_revision_id"]
-                    if current.get("status") == "archived" or (rec.get("review_required") and
-                            (q.get("approved_revision_id") != revision or q.get("approved_generation") != rec.get("generation_id"))):
+                    if (current.get("status") == "archived" or not revision or q.get("approved_revision_id") != revision
+                            or q.get("approved_generation") != rec.get("generation_id")):
                         continue
                     publish(api, rec, log, revision)
                     _write(path, rec)

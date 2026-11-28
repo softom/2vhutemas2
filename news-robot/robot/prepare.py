@@ -304,6 +304,8 @@ def run(root: Path, llm: LLM, log, pipeline) -> int:
     done = 0
     fetcher: Fetcher | None = Fetcher()
     try:
+        from . import editor_writer
+        editor_writer.run(root, llm, log)
         from . import entity_intake
         entity_intake.flush(root, log)
         retries(root, log)
@@ -311,6 +313,8 @@ def run(root: Path, llm: LLM, log, pipeline) -> int:
         done += orders(root, llm, log, pipeline, fetcher)
         done += regenerate(root, llm, log, pipeline, fetcher)
         for q in queue:
+            if q.get("editor_order"):
+                continue
             key = q["story_key"]
             path = pdir / f"{key}.json"
             rec = _read(path) or {"story_key": key, "attempts": 0}

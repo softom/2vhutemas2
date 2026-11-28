@@ -447,20 +447,6 @@ function News({ ov, run, act }: { ov: RobotOverview; run: RobotRunView; act: Act
     void sendJudge(c, "no", nextMarks, nextSat, reasonCode);
   };
 
-  const toStack = async (c: RobotStory, title?: string) => {
-    keep(c.story_key);
-    setRowNote((r) => ({ ...r, [c.story_key]: "ставим…" }));
-    try {
-      await api.robotQueue({
-        action: "add", story_key: c.story_key, run_id: (c as Row).run_id ?? run.id, title: title ?? c.title_ru, topic: c.topic, final: c.final,
-        url: c.sources[0]?.url,
-      });
-      setRowNote((r) => ({ ...r, [c.story_key]: "" }));
-      await act(async () => {});
-    } catch (e) {
-      setRowNote((r) => ({ ...r, [c.story_key]: (e as Error).message }));
-    }
-  };
   const written = new Set([...run.news.map((n) => n.candidate.story_key),
     ...allRows.filter((c) => c.written).map((c) => c.story_key)]);
   const counts = rows.reduce<Record<string, number>>((m, c) => ({ ...m, [newsCategory(c)]: (m[newsCategory(c)] ?? 0) + 1 }), {});
@@ -661,7 +647,7 @@ function News({ ov, run, act }: { ov: RobotOverview; run: RobotRunView; act: Act
                     <button type="button" className={v === "no" ? undefined : "ghost"} onClick={() => clickNo(c)}>Нет</button>
                   </>}</td>
                   <td>{!c.partial && (inStack.has(c.story_key) ? <span className="hint">в стеке</span>
-                    : <button type="button" className="ghost" onClick={() => toStack(c)}>В стек</button>)}
+                    : <Link to="/robot/selection">К выбору новости</Link>)}
                     {rowNote[c.story_key] && <div className="error">{rowNote[c.story_key]}</div>}</td>
                   <td><Publication storyKey={c.story_key} ov={ov} />{!c.partial && <Link to={`/entity-intake/new?story=${encodeURIComponent(c.story_key)}`}>В каталог</Link>}</td>
                 </tr></Fragment>
@@ -689,7 +675,7 @@ function News({ ov, run, act }: { ov: RobotOverview; run: RobotRunView; act: Act
             {n.more && <p className="hint">{n.more}</p>}
             {[...s.issues, ...s.warnings].map((x, i) => <p className="error" key={i}>{x}</p>)}
             <p>{inStack.has(s.candidate.story_key) ? <span className="hint">в стеке</span>
-              : cand && <button type="button" onClick={() => toStack(cand, n.title)}>В стек</button>}</p>
+              : cand && <Link to="/robot/selection">К выбору новости</Link>}</p>
           </details>
         );
       })}
@@ -732,9 +718,6 @@ function Orders({ ov, act }: { ov: RobotOverview; act: Act }) {
       setMsg((e as Error).message);
     }
   };
-  const toStack = (key: string, title?: string, section?: string) => act(() => api.robotQueue({
-    action: "add", story_key: key, run_id: "order", title, topic: section, final: 100,
-  }), "Новость поставлена в ближайший свободный слот.");
   return (
     <>
       <h2>Заказать новость</h2>
@@ -775,7 +758,7 @@ function Orders({ ov, act }: { ov: RobotOverview; act: Act }) {
                 <td>{TOPIC[p.order?.section ?? ""] ?? p.order?.section}</td>
                 <td className={p.status === "ошибка" ? "error" : "hint"}>{p.status === "ошибка" ? `ошибка: ${p.error}` : p.status}
                   {p.status === "ошибка" && <Retry storyKey={key} />}</td>
-                <td>{p.status === "готово" && <button type="button" className="ghost" onClick={() => toStack(key, p.title, p.order?.section)}>В стек</button>}</td>
+                <td>{p.status === "готово" && <Link to="/robot/selection">К выбору новости</Link>}</td>
                 <td>{["готово", "ошибка"].includes(p.status) && <button type="button" className="ghost" onClick={() => dismiss(key)}>Удалить</button>}</td>
               </tr>
             ))}
@@ -1248,6 +1231,7 @@ function Stack({ ov, act }: { ov: RobotOverview; act: Act }) {
                   <span className="hint">{t}{past && " · время прошло — новость выйдет сразу"}</span>
                   {items.length === 0 && <div className="hint">свободно</div>}
                   {items.map((it) => {
+                    if(it.editor_order)return <div key={it.story_key} className="robot-slot-item"><Link to={"/robot/dossier/"+it.editor_order}>{it.title}</Link><div className="hint">{it.release?.data.status==="published"?"Вышла":"Просмотренная редакция"} · {it.by}</div></div>;
                     const out = isOut(it.story_key);
                     return (
                       <div key={it.story_key}

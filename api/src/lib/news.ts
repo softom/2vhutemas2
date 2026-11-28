@@ -9,6 +9,7 @@
  * без приложения (Р-65).
  */
 import { expandSelection } from "./sectionPattern.ts";
+import { widgetProfileToggle } from "./widgetChrome.ts";
 import { sectionCells } from "./sectionLayouts.ts";
 import type { CardLayout } from "./layouts.ts";
 import { sql } from "./db.ts";
@@ -16,6 +17,7 @@ import { escapeHtml as e, entityPath } from "./site.ts";
 import { type CompactItem, compactParts, compactPicture, firstParagraph } from "./blocksHtml.ts";
 
 export interface NewsRow {
+  category?: {short_title:string;color:string}|null;
   id: number;
   slug: string;
   title_ru: string;
@@ -85,7 +87,7 @@ export async function newsOrder(topic: string | null, filter?: Pick<CardLayout,"
 export async function loadNews(order: NewsLite[]): Promise<NewsRow[]> {
   if (order.length === 0) return [];
   const ids = order.map((row) => Number(row.id));
-  const details = await sql<{ id: number; compact: CompactItem[]; topics: NewsRow["topics"]; body: unknown; source_title: string | null }>`
+  const details = await sql<{ id: number; compact: CompactItem[]; topics: NewsRow["topics"]; body: unknown; source_title: string | null;category:NewsRow["category"] }>`
     with v as materialized (
       select i.entity_id, o.code, o.title_ru, o.sort_order
         from app.read_values(false) iv
@@ -94,6 +96,7 @@ export async function loadNews(order: NewsLite[]): Promise<NewsRow[]> {
         join app.parameter_options o on o.id = iv.option_id
        where i.entity_id = any(${ids}::bigint[]))
     select e.id, app.compact_json(e.id, false) as compact,
+           (select jsonb_build_object('short_title',c.short_title,'color',c.color) from app.news_categories c join app.revisions r on r.id=e.published_revision_id where c.id=(r.snapshot->'entity'->>'news_category_id')::uuid) as category,
            coalesce((select jsonb_agg(jsonb_build_object('code', v.code, 'title', v.title_ru) order by v.sort_order)
                        from v where v.entity_id = e.id), '[]'::jsonb) as topics,
            (select app.public_body(r.snapshot) from app.revisions r where r.id = e.published_revision_id) as body,
@@ -104,7 +107,7 @@ export async function loadNews(order: NewsLite[]): Promise<NewsRow[]> {
   return order.map((row) => {
     const more = byId.get(Number(row.id));
     return { ...row, compact: more?.compact ?? [], topics: more?.topics ?? [], body: more?.body ?? null,
-      source_title: more?.source_title ?? null };
+      source_title: more?.source_title ?? null, category:more?.category };
   });
 }
 
@@ -162,9 +165,12 @@ export function topicHtml(code: string | null | undefined, title: string): strin
 }
 
 function kicker(row: NewsRow): string {
-  const topic = row.topics.map((t) => topicHtml(t.code, t.title)).join("");
+  const topic = row.category?newsCategoryMark(row.category):row.topics.map((t) => topicHtml(t.code, t.title)).join("");
   return `<div class="kick">${topic || "Новость"}<span class="sl">//</span>` +
     (row.source_title ? `<span class="news-src">${e(row.source_title)}</span>` : "") + `</div>`;
+}
+export function newsCategoryMark(c:{short_title:string;color:string}){
+  return `<span class="ncw-category" style="--category-color:${/^#[0-9a-f]{6}$/i.test(c.color)?c.color:"#5a5047"}">${e(c.short_title)}</span>`;
 }
 
 function picture(row: NewsRow, large: boolean): string {
@@ -186,7 +192,10 @@ export function itemHtml(row: NewsRow, large: boolean): string {
       `<h3><a href="${e(entityPath(row.slug))}">${e(row.title_ru)}</a></h3>` +
       (text ? `<p class="news-lead">${e(text)}</p>` : "") + `</div></div>`;
   const time = row.release_time ? `<div class="news-time">${e(row.release_time)}</div>` : "";
-  return `<article class="news-item${large ? " is-large" : ""}"><div class="news-main">${main}</div>` +
+  const profile="ncw-"+row.id+"-"+crypto.randomUUID();
+  const paragraphs=(Array.isArray(row.body)?row.body:[]).map(b=>firstParagraph([b])).filter(Boolean).slice(0,4);
+  const expanded=paragraphs.length?`${widgetProfileToggle(profile)}<details id="${profile}" class="ncw-profile"><summary>Текст новости</summary><div class="ncw-content">${paragraphs.map(t=>`<p>${e(t)}</p>`).join("")}<a href="/entities/${Number(row.id)}">Полная карточка</a></div><button hidden type="button" data-ncw-dialog>Открыть в окне</button></details>`:"";
+  return `<article class="ncw news-item${large ? " is-large" : ""}"><div class="news-main">${main}${expanded}</div>` +
     `<aside class="news-side">${time}</aside></article>`;
 }
 

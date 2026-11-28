@@ -99,7 +99,7 @@ class LLM:
         self.used["calls"] += 1
         _note_call({**note, "ok": data["choices"][0].get("finish_reason") != "length",
                     "ms": int((time.time() - started) * 1000), "prompt_tokens": usage.get("prompt_tokens", 0),
-                    "completion_tokens": usage.get("completion_tokens", 0)})
+                    "completion_tokens": usage.get("completion_tokens", 0), "cost_rub": usage.get("cost_rub")})
         choice = data["choices"][0]
         content = choice["message"].get("content") or ""
         (self.dump_dir / f"{stem}.response.json").write_text(content, encoding="utf-8")

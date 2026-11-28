@@ -34,6 +34,7 @@ interface Story {
   };
 }
 interface Event {
+  operation_uid:string;
   version: number;
   actor_uid: string;
   at: string;
@@ -383,6 +384,7 @@ export default function NewsSelection({ allowed }: { allowed: boolean }) {
         {journal.map(({ story, event }) => (
           <article key={story.uid + "/" + event.version}>
             <h3>{story.data.summary}</h3>
+            {event.data.action==="dossier"&&<Link to={"/robot/dossier/"+event.operation_uid}>Досье и Анализ редактора</Link>}
             <p>
               {actions[event.data.action]} · {event.data.reason} ·{" "}
               {event.data.revisit_when} · {event.at} · {event.actor_uid}

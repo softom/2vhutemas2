@@ -35,6 +35,8 @@ import { CARD_PAGE_ID, readLayout } from "../lib/layouts.ts";
 import { config } from "../lib/config.ts";
 import { type Principal, canSeeDrafts, can, principalFromRequest, require as requirePermission } from "../lib/auth.ts";
 import {selectionCardsHtml} from "./newsSelection.ts";
+import {newsCategoryMark} from "../lib/news.ts";
+import {readEditorBundle} from "./newsEditor.ts";
 import { materialsOf } from "./researchMaterials.ts";
 import { ApiError } from "../lib/errors.ts";
 import { type AppEnv, encodeCursor, decodeCursor, log } from "../lib/http.ts";
@@ -990,6 +992,7 @@ function breadcrumbsLd(card: PublicCard) {
 
 /** Новость: соседи в ленте и день выхода — для листания на её странице. */
 interface NewsExtra {
+  category?:{short_title:string;color:string};
   nav: { before: Awaited<ReturnType<typeof newsNeighbours>>["before"]; after: Awaited<ReturnType<typeof newsNeighbours>>["after"] };
   sameDay: Awaited<ReturnType<typeof newsNeighbours>>["sameDay"];
 }
@@ -997,7 +1000,9 @@ interface NewsExtra {
 async function newsExtra(card: PublicCard): Promise<NewsExtra | null> {
   if (!card.type_path.some((t) => t.code === "news")) return null;
   const { before, after, sameDay } = await newsNeighbours(card.id);
-  return { nav: { before, after }, sameDay };
+  const [category]=await sql<{short_title:string;color:string}>`select c.short_title,c.color from app.entities e join app.revisions r on r.id=e.published_revision_id
+    join app.news_categories c on c.id=(r.snapshot->'entity'->>'news_category_id')::uuid where e.id=${card.id}`;
+  return { nav: { before, after }, sameDay, category };
 }
 
 /** Надзаголовок новости: путь «Новости — день, слот», «Новость // тема», стрелки. */
@@ -1015,7 +1020,7 @@ function newsHead(card: PublicCard, extra: NewsExtra): string {
     : `<span class="news-arrow is-empty" aria-hidden="true">${label}</span>`;
   return `<div class="news-path"><span class="mono"><a href="/news">Новости</a>${day ? ` — ${e(day)}` : ""}${time ? `, ${e(time)}` : ""}</span>` +
     `<span class="news-arrows">${arrow(extra.nav.before, "←", "Раньше")}${arrow(extra.nav.after, "→", "Позже")}</span></div>` +
-    `<div class="kick">Новость<span class="sl">//</span>${topics.join("") || e(card.type_title)}</div>`;
+    `<div class="kick">Новость<span class="sl">//</span>${extra.category?newsCategoryMark(extra.category):topics.join("") || e(card.type_title)}</div>`;
 }
 
 /** Размер файла по-человечески. */
@@ -1687,6 +1692,14 @@ pages.get("/robot/selection", async c => {
   });
   response.headers.set("Cache-Control","private, no-store");
   return response;
+});
+pages.get("/robot/dossier/:id", async c=>{
+  const principal=await principalFromRequest(c.req.header("authorization"));
+  const allowed=can(principal,"edit");
+  const body=allowed ? (await readEditorBundle(c.req.param("id"))).record.data.claims.map(x=>"<p>"+escapeHtml(x.text)+"</p>").join("") : "<p>Для работы с Досье нужен вход с правами редактора.</p>";
+  const response=await render(c,{status:allowed?200:principal?403:401,title:"Досье и Анализ редактора",
+    description:"Редакторское Досье",canonical:null,noindex:true,body:"<main><h1>Досье и Анализ редактора</h1>"+body+"</main>"});
+  response.headers.set("Cache-Control","private, no-store");return response;
 });
 const APP_ONLY_TITLES: Record<string, string> = {
   "/login": "Вход", "/parameters": "Параметры", "/parameters/registry": "Справочник параметров", "/robot": "Робот новостей",

@@ -1,0 +1,7 @@
+:root { --ncw-ink:#231f1c; --ncw-paper:#fbf8f2; }
+.ncw { container: ncw / inline-size; }
+.ncw-category { color:var(--ncw-ink); background:var(--ncw-paper); border-inline-start:.3rem solid var(--category-color); padding-inline:.45rem; }
+.ncw-profile { color:var(--ncw-ink); }
+.ncw-content { max-inline-size:72ch; overflow-wrap:anywhere; }
+.ncw-content p { margin-block:.65em; }
+@container ncw (max-width:30rem) { .ncw-content { font-size:1rem; } .ncw-profile summary { padding-block:.4rem; } }
