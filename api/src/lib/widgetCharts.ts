@@ -116,6 +116,121 @@ function sectorStyle(segment: ChartSegment, thickness: number): string {
   return parts.join(";");
 }
 
+/**
+ * Ось радарной диаграммы: одно понятие и его доля.
+ *
+ * Ось — луч из центра; длина луча несёт долю понятия, цвет приходит из
+ * данных. Подпись по периферии (`label`) — обычно процент.
+ */
+export interface RadarAxis {
+  /** Ключ пары «точка ↔ легенда»: одинаковый у точки и у пункта легенды. */
+  key: string;
+  /** Значение оси — доля (в тех же единицах, что и `max`). */
+  value: number;
+  /** Подпись оси: уходит в `<title>`. */
+  title: string;
+  /** Цвет оси из данных (HEX). Пусто — берётся цвет оси. */
+  color?: string;
+  /** Короткая подпись в значке по периферии (обычно процент). */
+  label?: string;
+  /** Оспаривание: знак оси обведён пунктиром (Р2.5). */
+  objected?: boolean;
+}
+
+export interface RadarOptions {
+  /** Оси диаграммы: по одной на понятие (или на слой). */
+  axes: RadarAxis[];
+  /** Значение, соответствующее внешнему кольцу сетки (обычно 100). */
+  max?: number;
+  /** Радиус внешнего кольца в единицах сетки. */
+  radius?: number;
+  /** Число колец сетки, включая внешнее. */
+  rings?: number;
+  /** Значки с подписями по периферии — как в эталонной радарной схеме. */
+  badges?: boolean;
+  /** Доступное имя диаграммы. */
+  label?: string;
+}
+
+/** Точка на луче радара: от двенадцати часов по часовой стрелке. */
+function radarPoint(radius: number, index: number, total: number): [number, number] {
+  const angle = (index * 360) / total - 90;
+  const rad = (angle * Math.PI) / 180;
+  return [CENTER + radius * Math.cos(rad), CENTER + radius * Math.sin(rad)];
+}
+
+/**
+ * Радарная (спицевая) диаграмма целиком: сетка колец и лучей, профиль по
+ * значениям осей, точки и значки по периферии. Чистый серверный SVG: гость
+ * без JavaScript видит её целиком (Р-65, Р-69).
+ *
+ * В отличие от кольца, где долю несёт угол сектора, здесь долю несёт длина
+ * луча: внешнее кольцо — это `max` (обычно 100%).
+ */
+export function radarSvg(options: RadarOptions): string {
+  const axes = options.axes ?? [];
+  if (!axes.length) return "";
+  const max = options.max ?? 100;
+  const radius = options.radius ?? 34;
+  const rings = Math.max(1, options.rings ?? 4);
+  const total = axes.length;
+  const points = axes.map((axis, index) => {
+    const share = max > 0 ? Math.min(1, Math.max(0, axis.value / max)) : 0;
+    return { axis, index, point: radarPoint(radius * share, index, total) };
+  });
+
+  // Сетка: кольца и лучи — тонкие, цветом темы.
+  const grid: string[] = [];
+  for (let k = 1; k <= rings; k++) {
+    const r = (radius * k) / rings;
+    const path = axes
+      .map((_, index) => radarPoint(r, index, total))
+      .map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`)
+      .join(" ");
+    grid.push(`<polygon class="chart-radar-ring" points="${path}"/>`);
+  }
+  for (let index = 0; index < total; index++) {
+    const [x, y] = radarPoint(radius, index, total);
+    grid.push(
+      `<line class="chart-radar-spoke" x1="${CENTER}" y1="${CENTER}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}"/>`,
+    );
+  }
+
+  // Профиль: ломаная по значениям осей.
+  const profile = points
+    .map((p) => `${p.point[0].toFixed(2)},${p.point[1].toFixed(2)}`)
+    .join(" ");
+  const shape = `<polygon class="chart-radar-profile" points="${profile}"/>`;
+
+  // Точки осей и значки по периферии.
+  const marks: string[] = [];
+  for (const { axis, index, point } of points) {
+    const color = axis.color ? ` style="--chart-color:${axis.color}"` : "";
+    const data = ` data-chart-key="${e(axis.key)}"`;
+    const title = `<title>${e(axis.title)}</title>`;
+    marks.push(
+      `<circle class="chart-radar-dot" cx="${point[0].toFixed(2)}" cy="${point[1].toFixed(2)}" r="2.3"${color}${data}>${title}</circle>`,
+    );
+    // Оспаривание: пунктирный ободок вокруг точки (Р2.5).
+    if (axis.objected) {
+      marks.push(
+        `<circle class="chart-radar-objection" cx="${point[0].toFixed(2)}" cy="${point[1].toFixed(2)}" r="4" fill="none"${data}></circle>`,
+      );
+    }
+    if (!options.badges) continue;
+    const [bx, by] = radarPoint(radius + 7, index, total);
+    const text = axis.label ?? "";
+    marks.push(
+      `<g class="chart-radar-badge"${color}${data}>${title}<circle cx="${bx.toFixed(2)}" cy="${by.toFixed(2)}" r="6.6"/>` +
+      `<text x="${bx.toFixed(2)}" y="${by.toFixed(2)}">${e(text)}</text></g>`,
+    );
+  }
+
+  return `<svg class="chart-radar" viewBox="0 0 100 100" role="img" focusable="false"${
+    options.label ? ` aria-label="${e(options.label)}"` : ""
+  }>${grid.join("")}${shape}${marks.join("")}</svg>`;
+}
+
 /** Паттерн оспаривания: светлая вуаль и диагональная линия отрицания. */
 function hatchPattern(id: string): string {
   return `<pattern id="${id}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +

@@ -6,7 +6,8 @@
  * в браузере показывает то, что увидит читатель.
  *
  * Запуск: `deno run --allow-env tools/render_compact_fixture.ts` — разметка
- * виджета в stdout.
+ * виджета в stdout. С аргументом `radar` — тот же виджет с радарными
+ * диаграммами вместо колец (сравнение вариантов 28.11.2026).
  */
 import { styleAttributionWidgetHtml } from "../api/src/lib/styleAttributionWidget.ts";
 import type { PublicRelationSet } from "../api/src/lib/publicRelationSets.ts";
@@ -193,4 +194,10 @@ const set = {
   links,
 } as unknown as PublicRelationSet;
 
-console.log(styleAttributionWidgetHtml(set, null, 3667));
+const variant = Deno.args[0] ?? "";
+const charts = variant === "radar"
+  ? { style: "radar" as const, scale: "share" as const }
+  : variant === "radar-leader"
+  ? { style: "radar" as const, scale: "leader" as const }
+  : {};
+console.log(styleAttributionWidgetHtml(set, null, 3667, charts));

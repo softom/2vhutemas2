@@ -1,4 +1,4 @@
-import { donutSectors, donutSvg, type ChartSegment } from "./widgetCharts.ts";
+import { donutSectors, donutSvg, radarSvg, type ChartSegment, type RadarAxis } from "./widgetCharts.ts";
 
 /** Сегмент кольца для проверки: ключ, вес и необязательные признаки. */
 function segment(key: string, value: number, extra: Partial<ChartSegment> = {}): ChartSegment {
@@ -63,4 +63,48 @@ Deno.test("a sector keeps the colour of the concept and marks the objection", ()
   if (!svg.includes('class="chart-ring-hatch"')) throw Error("нет штриховки оспаривания");
   if (!svg.includes("2 мет.")) throw Error("нет подписи в центре");
   if (!svg.includes('viewBox="0 0 100 100"')) throw Error("нет сетки кольца");
+});
+
+/** Ось радара для проверки: ключ, значение и необязательные признаки. */
+function axis(key: string, value: number, extra: Partial<RadarAxis> = {}): RadarAxis {
+  return { key, value, title: `${key} — ${value}`, ...extra };
+}
+
+Deno.test("radar draws one spoke per axis and keeps the share on the ray length", () => {
+  const svg = radarSvg({
+    axes: [axis("a", 50, { color: "#A9381F", label: "50%" }), axis("b", 25, { color: "#437056" })],
+    max: 100,
+    badges: true,
+    label: "Две оси",
+  });
+  if (!svg.includes('viewBox="0 0 100 100"')) throw Error("нет сетки");
+  if ((svg.match(/class="chart-radar-spoke"/g) ?? []).length !== 2) throw Error("лучей не два");
+  if ((svg.match(/class="chart-radar-dot"/g) ?? []).length !== 2) throw Error("точек не две");
+  if (!svg.includes("--chart-color:#A9381F")) throw Error("нет цвета понятия");
+  if (!svg.includes('data-chart-key="a"')) throw Error("нет ключа пары с легендой");
+  if (!svg.includes("<title>a — 50</title>")) throw Error("нет подписи оси");
+  if (!svg.includes("50%")) throw Error("нет подписи по периферии");
+  // Точка на половине максимума лежит вдвое ближе к центру, чем точка в максимуме.
+  const dot = (key: string) => {
+    const match = svg.match(
+      new RegExp(`class="chart-radar-dot" cx="([\\d.]+)" cy="([\\d.]+)" r="2.3"[^>]*data-chart-key="${key}"`),
+    );
+    if (!match) throw Error(`нет точки ${key}`);
+    const distance = Math.hypot(Number(match[1]) - 50, Number(match[2]) - 50);
+    return distance;
+  };
+  const half = dot("a");
+  const quarter = dot("b");
+  if (Math.abs(half / quarter - 2) > 0.05) throw Error(`доли лучей ${half} и ${quarter}`);
+  if (radarSvg({ axes: [] }) !== "") throw Error("пустой радар не пуст");
+});
+
+Deno.test("radar marks the objection with a dashed ring and keeps the colour of the concept", () => {
+  const svg = radarSvg({
+    axes: [axis("a", 10, { color: "#A9381F", objected: true }), axis("b", 20)],
+    max: 100,
+  });
+  if (!svg.includes('class="chart-radar-objection"')) throw Error("нет метки оспаривания");
+  if (!svg.includes("--chart-color:#A9381F")) throw Error("оспоривание заменило цвет");
+  if (svg.includes('class="chart-radar-badge"')) throw Error("значок есть без спроса");
 });

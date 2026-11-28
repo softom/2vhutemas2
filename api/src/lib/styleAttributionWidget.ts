@@ -2,7 +2,7 @@ import { entityPath, escapeHtml as e } from "./site.ts";
 import { AXES } from "./classificationValidation.ts";
 import { conceptIconSvg } from "./conceptIcons.ts";
 import type { ConceptAxis } from "./conceptIcons.ts";
-import { donutSvg, type ChartSegment } from "./widgetCharts.ts";
+import { donutSvg, radarSvg, type ChartSegment, type RadarAxis } from "./widgetCharts.ts";
 import { OTHER_TRAITS_LAYER, TRAIT_LAYERS, traitLayerOf, type TraitLayer } from "./traitLayers.ts";
 import { widgetHead } from "./widgetChrome.ts";
 import type { PublicRelationSet } from "./publicRelationSets.ts";
@@ -237,24 +237,47 @@ function stylesRow(concepts: AxisConcept[], total: number): string {
 /**
  * Ярус 2 — кольцо методов: доли честные, сумма 100%, цвет сектора — цвет
  * понятия из данных (Р2.2, Р25).
+ *
+ * Вид диаграммы выбирается: кольцо (по умолчанию) или радар — тот же профиль
+ * прочитан по лучам. Обе ветки берут одни и те же доли, поэтому сравнение
+ * вариантов честное.
  */
-function methodsChart(concepts: AxisConcept[], total: number, prefix: string): string {
+function methodsChart(
+  concepts: AxisConcept[],
+  total: number,
+  prefix: string,
+  charts: ChartOptions,
+): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
-  const ring = donutSvg({
-    prefix,
-    key: "methods",
-    segments: conceptSegments(supported, total),
-    thickness: 17,
-    gap: 2.5,
-    centerText: `${supported.length} мет.`,
-    label: `Методы формообразования: ${supported.length} понятий`,
-  });
+  const chart = charts.style === "radar"
+    ? radarSvg({
+      axes: supported.map((c): RadarAxis => ({
+        key: conceptKey(c),
+        value: c.sources.size,
+        title: `${c.link.other_title} — ${shareText(c.sources.size, total)}% · ${c.sources.size} ист.`,
+        color: conceptColor(c.link.concept_color),
+        label: `${shareText(c.sources.size, total)}%`,
+        objected: c.objections.size > 0,
+      })),
+      max: charts.scale === "leader" ? (supported[0]?.sources.size ?? total) : total,
+      badges: true,
+      label: `Методы формообразования: ${supported.length} понятий`,
+    })
+    : donutSvg({
+      prefix,
+      key: "methods",
+      segments: conceptSegments(supported, total),
+      thickness: 17,
+      gap: 2.5,
+      centerText: `${supported.length} мет.`,
+      label: `Методы формообразования: ${supported.length} понятий`,
+    });
   const legend = `<ul class="style-legend">${
     supported.map((c) => legendHtml(c, total, "form_method")).join("")
   }</ul>`;
   return `<section class="style-chart" data-axis="form_method"><h3 class="style-chart-title">${
     e(AXIS_SHORT.form_method)
-  }</h3><div class="style-chart-body">${ring}${legend}</div>${
+  }</h3><div class="style-chart-body">${chart}${legend}</div>${
     objectionRows(concepts, "form_method")
   }</section>`;
 }
@@ -274,8 +297,11 @@ function traitChip(concept: AxisConcept, layer: TraitLayer): string {
  * Ярус 2 — кольцо признаков по пяти физическим слоям здания: доля сектора —
  * число найденных признаков в слое. Девять тонких равных долек в круге
  * нечитаемы, слои читаются сразу.
+ *
+ * В радарном варианте слои становятся лучами: длина луча — доля признаков
+ * слоя, те же числа, что и у секторов кольца.
  */
-function traitsChart(concepts: AxisConcept[], prefix: string): string {
+function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptions): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
   const groups = new Map<string, { layer: TraitLayer; concepts: AxisConcept[] }>();
   for (const concept of supported) {
@@ -296,17 +322,37 @@ function traitsChart(concepts: AxisConcept[], prefix: string): string {
       color: layer.color,
     };
   });
-  const ring = donutSvg({
-    prefix,
-    key: "traits",
-    segments,
-    thickness: 17,
-    gap: 2.5,
-    centerText: `${supported.length} призм.`,
-    label: `Морфологические признаки: ${supported.length} признаков в ${
-      order.length
-    } слоях`,
-  });
+  const chart = charts.style === "radar"
+    ? radarSvg({
+      axes: order.map((layer): RadarAxis => {
+        const count = groups.get(layer.key)!.concepts.length;
+        return {
+          key: `layer-${layer.key}`,
+          value: count,
+          title: `${layer.fullTitle} — ${count} ${
+            plural(count, "признак", "признака", "признаков")
+          }`,
+          color: layer.color,
+          label: `${count}`,
+        };
+      }),
+      max: charts.scale === "leader"
+        ? Math.max(...order.map((layer) => groups.get(layer.key)!.concepts.length))
+        : supported.length,
+      badges: true,
+      label: `Морфологические признаки: ${supported.length} признаков в ${order.length} слоях`,
+    })
+    : donutSvg({
+      prefix,
+      key: "traits",
+      segments,
+      thickness: 17,
+      gap: 2.5,
+      centerText: `${supported.length} призм.`,
+      label: `Морфологические признаки: ${supported.length} признаков в ${
+        order.length
+      } слоях`,
+    });
   const layers = `<ul class="style-layers">${
     order.map((layer) => {
       const count = groups.get(layer.key)!.concepts.length;
@@ -319,11 +365,26 @@ function traitsChart(concepts: AxisConcept[], prefix: string): string {
   }</ul>`;
   return `<section class="style-chart style-chart-traits" data-axis="morphological_trait"><h3 class="style-chart-title">${
     e(AXIS_SHORT.morphological_trait)
-  }</h3>${layers}<div class="style-chart-body">${ring}<ul class="style-traits">${
+  }</h3>${layers}<div class="style-chart-body">${chart}<ul class="style-traits">${
     order.flatMap((layer) => groups.get(layer.key)!.concepts.map((c) => traitChip(c, layer))).join("")
   }</ul></div>${
     objectionRows(concepts, "morphological_trait")
   }</section>`;
+}
+
+/**
+ * Вид диаграмм в сводке.
+ *
+ * `style` — кольцевые секторы (по умолчанию) или радарные схемы. Выбор сделан
+ * пользователем 28.11.2026 («давай сделаем два варианта, сравним»).
+ *
+ * `scale` — как радар переносит долю на луч: `share` — доля от 100% оси
+ * (честно, но профиль лидера занимает лишь часть круга), `leader` — доля от
+ * лидера оси (профиль заполняет круг, но подписи остаются долями).
+ */
+export interface ChartOptions {
+  style?: "rings" | "radar";
+  scale?: "share" | "leader";
 }
 
 /**
@@ -336,8 +397,12 @@ function traitsChart(concepts: AxisConcept[], prefix: string): string {
  * Кольца — чистый серверный SVG (общий хелпер `widgetCharts.ts`): гость без
  * JavaScript видит их целиком (Р-65, Р-69). Префикс экземпляра в идентифика-
  * торах паттернов — два виджета на одной странице не конфликтуют (С3).
+ *
+ * `charts` переключает вид диаграммы: `rings` (по умолчанию) — кольца,
+ * `radar` — радарные схемы. Обе ветки берут одни и те же доли, поэтому
+ * варианты можно сравнивать на одних и тех же данных.
  */
-function compactSummary(links: Relation[], prefix: string): string {
+function compactSummary(links: Relation[], prefix: string, charts: ChartOptions = {}): string {
   const axes = axisSummaries(links);
   const sources = new Set<number>();
   let relations = 0;
@@ -372,13 +437,13 @@ function compactSummary(links: Relation[], prefix: string): string {
   const methods = ranked(axes.get("form_method")!);
   if (methods.length) {
     axesFilled++;
-    tier2.push(methodsChart(methods, axes.get("form_method")!.total, prefix));
+    tier2.push(methodsChart(methods, axes.get("form_method")!.total, prefix, charts));
   }
 
   const traits = ranked(axes.get("morphological_trait")!);
   if (traits.length) {
     axesFilled++;
-    tier2.push(traitsChart(traits, prefix));
+    tier2.push(traitsChart(traits, prefix, charts));
   }
 
   if (!tier1.length && !tier2.length) return "";
@@ -401,7 +466,6 @@ export function styleAnalysis(card: Readonly<PublicCard>, design?: string | null
     card.id,
   );
 }
-
 function anchor(slug: string, title: string): string {
   return `<a href="${e(entityPath(slug))}">${e(title)}</a>`;
 }
@@ -689,6 +753,7 @@ export function styleAttributionWidgetHtml(
   set: PublicRelationSet | undefined,
   design?: string | null,
   uid?: number | null,
+  charts: ChartOptions = {},
 ): string {
   if (!set) return "";
   // Режим 1 — компактный по умолчанию; «expanded» в макете открывает профиль (Р6).
@@ -698,7 +763,9 @@ export function styleAttributionWidgetHtml(
   const profileId = `${prefix}-profile`;
   const head = `<details open class="parameter-set-relations style-analysis rel-box widget-chrome" data-parameter-set="${
     e(set.id)
-  }" data-style-mode="${expanded ? "expanded" : "compact"}" data-style-instance="${e(prefix)}"${
+  }" data-style-mode="${expanded ? "expanded" : "compact"}" data-chart-style="${
+    charts.style ?? "rings"
+  }" data-style-instance="${e(prefix)}"${
     uid ? ` data-style-uid="${uid}"` : ""
   }>${widgetHead({ title: set.title, level: 2, profileId: set.links.length ? profileId : null })}`;
   if (!set.links.length) {
@@ -721,7 +788,7 @@ export function styleAttributionWidgetHtml(
       sources: "",
     })
   }</fieldset></details>`;
-  return head + compactSummary(set.links, prefix) + profileBlock + "</details>";
+  return head + compactSummary(set.links, prefix, charts) + profileBlock + "</details>";
 }
 
 /**

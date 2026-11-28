@@ -249,6 +249,32 @@ dialog.widget-dialog::backdrop {
   font-size: 11px; fill: var(--muted); font-family: inherit;
 }
 
+/* Радарная схема: сетка колец и лучей, профиль, точки и значки по периферии.
+   Долю несёт длина луча, а не угол сектора, — внешнее кольцо это 100%. */
+.style-analysis .chart-radar { display: block; overflow: visible; }
+.style-analysis .chart-radar-ring {
+  fill: none; stroke: var(--line); stroke-width: .35;
+}
+.style-analysis .chart-radar-spoke { stroke: var(--line); stroke-width: .3; }
+.style-analysis .chart-radar-profile {
+  fill: var(--axis-color, #327965); fill-opacity: .1;
+  stroke: var(--axis-color, #327965); stroke-width: .8; stroke-linejoin: round;
+}
+.style-analysis .chart-radar-dot {
+  fill: var(--chart-color, var(--axis-color, #327965));
+  stroke: var(--bg, #fff); stroke-width: .5;
+}
+.style-analysis .chart-radar-objection {
+  stroke: var(--style-negation-line, #9a6467); stroke-width: .7; stroke-dasharray: 1.6 1.4;
+}
+.style-analysis .chart-radar-badge circle {
+  fill: var(--chart-color, var(--axis-color, #327965));
+}
+.style-analysis .chart-radar-badge text {
+  font-size: 6.4px; fill: var(--bg, #fff); font-family: inherit;
+  text-anchor: middle; dominant-baseline: central;
+}
+
 /* Подсветка пары «сектор ↔ легенда»: активный остаётся, остальные гаснут. */
 .style-analysis .chart-ring.has-active .chart-ring-sector:not(.is-active),
 .style-analysis .chart-ring.has-active .chart-ring-hatch:not(.is-active) { opacity: .3; }
@@ -401,8 +427,22 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-trait-link { max-width: 3.5rem; }
 }
 
-/* 2.13. Раскладка карточки: свёрнутый виджет не растягивает боковую колонку. */
-@media (min-width: 1001px) {
+/* 2.13. Вариант сводки с радарными схемами (сравнение 28.11.2026): профиль
+   читается по лучам, поэтому легенда уходит под диаграмму, а сама схема
+   становится крупнее — знаки с долями по периферии иначе не читаются. */
+.style-analysis[data-chart-style="radar"] .style-chart-body {
+  flex-direction: column; align-items: center; gap: .3rem;
+}
+.style-analysis[data-chart-style="radar"] .style-chart .chart-radar {
+  width: 190px; height: 190px; flex: none;
+}
+.style-analysis[data-chart-style="radar"] .style-chart[data-axis="form_method"] .style-legend {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .12rem .7rem; width: 100%;
+}
+.style-analysis[data-chart-style="radar"] .style-traits { justify-content: center; }
+
+/* 2.14. Раскладка карточки: свёрнутый виджет не растягивает боковую колонку. */@media (min-width: 1001px) {
   .public-card > [data-sidebar-stack]:has(.style-analysis:not([open])) {
     grid-template-rows: repeat(var(--stack-rows), max-content) minmax(0, 1fr);
   }
