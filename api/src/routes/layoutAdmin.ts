@@ -191,7 +191,21 @@ async function saveSelection(q: Query, id: string, value: unknown) {
 layoutAdmin.post("/page_layout", (c) =>
   write(c, async (q, b) => {
     const id = uuid(b.layout_id);
-    await lockDraft(q, id, b.expected_revision);
+    if (b.active_page_id !== undefined && b.selection === undefined) {
+      const page = uuid(b.active_page_id);
+      if (b.active_type_id) {
+        const type = uuid(b.active_type_id);
+        await q`select pg_advisory_xact_lock(hashtextextended(${type},0))`;
+        if (page !== CARD_PAGE_ID || (await getCardLayout(type,q))?.id !== id) conflict();
+      } else {
+        const [target] = await q<{current_layout_id:string|null}>`select current_layout_id from app.pages where id=${page} for update`;
+        if (target?.current_layout_id !== id) conflict();
+      }
+      await verifyTarget(q,id,b.expected_revision);
+      await q`select set_config('app.edit_layout',${id},true)`;
+    } else {
+      await lockDraft(q, id, b.expected_revision);
+    }
     const slots = b.slots === undefined ? (b.widget_id !== undefined || b.selection === undefined ? [b] : []) : b.slots;
     if (!Array.isArray(slots) || (!slots.length && b.selection === undefined)) invalid("Укажите слоты");
     for (const slot of slots) {

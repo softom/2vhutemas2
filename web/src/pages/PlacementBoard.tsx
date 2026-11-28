@@ -20,8 +20,9 @@ function obstacle(layout: Layout, source: Source, {row,col}: Cell) {
   return hit ? "Место занимает «" + hit.widget_name + "»." : "";
 }
 
-export function PlacementBoard({layout,widgets,selected,busy,first,last,onSelect,onSave,onBusy}: {
+export function PlacementBoard({layout,widgets,selected,busy,liveTarget,first,last,onSelect,onSave,onBusy}: {
   layout: Layout | null; widgets: WidgetDefinition[]; selected: string; busy: boolean;
+  liveTarget?: {active_page_id:string; active_type_id?:string};
   first?:string|null; last?:string|null; onSelect: (id: string) => void; onSave: (layout: Layout) => void; onBusy: (busy: boolean) => void;
 }) {
   const [source,setSource] = useState<Source | null>(null);
@@ -29,7 +30,7 @@ export function PlacementBoard({layout,widgets,selected,busy,first,last,onSelect
   const [message,setMessage] = useState("");
   const [dragging,setDragging] = useState(false);
   const saving = useRef(false);
-  const editable = !!layout && !layout.assigned && !busy;
+  const editable = !!layout && (!layout.assigned || !!liveTarget) && !busy;
   const columns = layout?.grid_columns ?? 4;
   const current = layout?.slots.find(s => s.id === selected);
   const cells = new Set<number>([1]);
@@ -65,7 +66,7 @@ export function PlacementBoard({layout,widgets,selected,busy,first,last,onSelect
     try {
       const old = source.slot;
       const updated = await request<Layout>("/admin/page_layout",{method:"POST",body:JSON.stringify({
-        layout_id: layout.id, expected_revision: layout.revision, id:old?.id, widget_id:source.widget.id,
+        ...liveTarget, layout_id: layout.id, expected_revision: layout.revision, id:old?.id, widget_id:source.widget.id,
         sort_order:old?.sort_order ?? Math.max(0,...layout.slots.map(s=>s.sort_order))+1,
         row_start:cell.row,column_start:cell.col,row_span:source.height,column_span:source.width,
       })});
@@ -83,7 +84,7 @@ export function PlacementBoard({layout,widgets,selected,busy,first,last,onSelect
         onClick={()=>pick(w)}>{handle(w)}{w.name}</button>
     </li>)}</ul></aside>
     <section><h2>Сетка макета</h2>
-      {layout?.assigned && <p>Для перемещения создайте рабочую копию.</p>}
+      {layout?.assigned && !liveTarget && <p>Для изменения этой версии создайте рабочую копию.</p>}
       {source && !dragging && <div className="pe-placement"><label>Ширина слота
         <select aria-label="Ширина слота" value={source.width} onChange={e=>setSource({...source,width:Number(e.target.value)})}>
           {source.widget.widths.map(w=><option key={w} value={w}>{w}</option>)}</select></label>

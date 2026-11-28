@@ -44,12 +44,12 @@ export default function PageEditor() {
         </select></label>}
       </div>
       <Workspace key={pageId + typeId} page={page} typeId={typeId} catalog={catalog}
-        onCreated={layout => setCatalog(current => current && ({...current,layouts:[...current.layouts,layout]}))}/>
+        onAssigned={async () => setCatalog(await request<Catalog>("/admin/page-editor"))} onCreated={layout => setCatalog(current => current && ({...current,layouts:[...current.layouts,layout]}))}/>
     </> : !error && <p role="status">Загрузка каталога…</p>}
   </section>;
 }
 
-function Workspace({page,typeId,catalog,onCreated}: {page: Page; typeId: string; catalog: Catalog; onCreated: (l: Layout) => void}) {
+function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; typeId: string; catalog: Catalog; onCreated: (l: Layout) => void; onAssigned: () => Promise<void>}) {
   const sourceRoot = page.id === "39ee9267-1a0e-4928-b608-24bf91f68105" ? catalog.types.find(t => t.code === "news")?.id : sectionSources[page.id];
   const versions = catalog.layouts.filter(l => l.page_id === page.id);
   const [active, setActive] = useState<string | null>(null);
@@ -86,6 +86,20 @@ function Workspace({page,typeId,catalog,onCreated}: {page: Page; typeId: string;
     }).catch(e => {if (!ctrl.signal.aborted) {setError(errorText(e)); setBusy(false);}});
     return () => ctrl.abort();
   }, [chosen,ready]);
+  async function assign() {
+    if (!layout) return;
+    setBusy(true); setError("");
+    try {
+      const target = typeId ? "type_presentations/"+typeId : "pages/"+page.id;
+      const previous = typeId ? catalog.types.find(t=>t.id===typeId)?.layout_id : page.current_layout_id;
+      await request("/admin/"+target+"/layout", {method:"POST",body:JSON.stringify({
+        layout_id:layout.id, expected_layout_id:previous ?? null, expected_revision:layout.revision
+      })});
+      setActive(layout.id); setLayout({...layout,assigned:true});
+      await onAssigned();
+    } catch(e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
   async function create() {
     setBusy(true); setError("");
     try {
@@ -103,12 +117,15 @@ function Workspace({page,typeId,catalog,onCreated}: {page: Page; typeId: string;
       </select></label>
       <label>Название рабочей копии<input value={name} disabled={!ready || busy} onChange={e=>setName(e.target.value)}/></label>
       <button disabled={!ready || busy || !name.trim() || (!!chosen && !layout)} onClick={create}>{chosen ? "Создать рабочую копию" : "Создать макет"}</button>
+      {layout && chosen !== active && <button disabled={busy} onClick={assign}>
+        {typeId ? "Применить к типу карточки" : "Применить к странице"}</button>}
     </div>
+    {layout && chosen === active && <p>Изменения сетки сразу видны на всех страницах с этим макетом.</p>}
     {ready && <p>Действующий макет: {versions.find(l=>l.id===active)?.name ?? "не назначен"}{inherited ? " (унаследован)" : ""}</p>}
     {error && <p role="alert">{error}</p>}
     {layout && sourceRoot && <SelectionPanel key={layout.id} layout={layout} types={catalog.types} root={sourceRoot} busy={busy} onBusy={setBusy} onSave={setLayout} onMarks={setMarks}/>}
     <div className="pe-workspace">
-      <PlacementBoard key={chosen} layout={layout} widgets={catalog.widgets} selected={selected} busy={busy}
+      <PlacementBoard key={chosen} liveTarget={chosen && chosen===active ? {active_page_id:page.id,active_type_id:typeId || undefined} : undefined} layout={layout} widgets={catalog.widgets} selected={selected} busy={busy}
         first={marks?.layoutId===chosen?marks.first:layout?.first_slot_id} last={marks?.layoutId===chosen?marks.last:layout?.last_slot_id} onSelect={setSelected} onBusy={setBusy} onSave={setLayout} />
       <aside><h2>Выбранный слот</h2>{slot ? <><strong>{slot.widget_name ?? catalog.widgets.find(w=>w.id===slot.widget_id)?.name}</strong>
         <dl><dt>Строка</dt><dd>{slot.row_start}</dd><dt>Колонка</dt><dd>{slot.column_start}</dd>
