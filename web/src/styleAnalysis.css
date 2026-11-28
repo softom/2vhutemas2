@@ -438,14 +438,19 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-score { padding: .24rem .4rem .34rem; }
   .style-analysis .style-tabs > label { padding: .4em .45em; }
   /* Радар на узком слоте уменьшается: иначе на текст остаётся меньше трети
-     ширины и названия переносятся по четыре строки. */
-  .style-analysis .style-chart .chart-radar { width: 120px; height: 120px; }
+     ширины и названия переносятся по четыре строки. Селектор — с классом
+     ячейки, иначе базовый размер схемы (ниже по файлу) перебивает правило. */
+  .style-analysis .style-chart .style-chart-figure > .chart-radar {
+    width: 120px; height: 120px;
+  }
 }
 @container style-analysis (max-width: 18rem) {
   .style-analysis section[data-axis] > h3 { font-size: .78rem; }
   .style-analysis .style-score strong { flex-basis: 100%; white-space: normal; }
-  .style-analysis .chart-ring { width: 84px; height: 84px; }
-  .style-analysis .style-chart-traits .chart-ring { width: 72px; height: 72px; }
+  .style-analysis .style-chart .style-chart-figure > .chart-ring { width: 84px; height: 84px; }
+  .style-analysis .style-chart-traits .style-chart-figure > .chart-ring {
+    width: 72px; height: 72px;
+  }
 }
 
 /* 2.13. Радарная схема (сравнение 28.11.2026, решение 29.11.2026 — «оба, с
