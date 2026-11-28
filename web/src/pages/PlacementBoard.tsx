@@ -111,10 +111,13 @@ export function PlacementBoard({layout,widgets,selected,busy,liveTarget,first,la
         {layout?.slots.map(s=>{
           const w=widgets.find(w=>w.id===s.widget_id);
           return <button type="button" key={s.id} className="pe-slot" data-slot-id={s.id}
+            draggable={editable && !!w?.widths.length}
+            onDragStart={e=>{if(w){setDragging(true);drag(e,w,s);}}}
+            onDragEnd={()=>{setDragging(false);setHover(null);setSource(null);}}
             aria-pressed={selected===s.id} style={{gridColumn:`${s.column_start}/span ${s.column_span}`,
               gridRow:`${rows.indexOf(s.row_start)+2}/span ${s.row_span}`}}
             onClick={()=>{if(source)void place({row:s.row_start,col:s.column_start});else onSelect(s.id);}}>
-            {w && handle(w,s)}{s.widget_name ?? w?.name}{s.id===first && <small>Начало повтора</small>}{s.id===last && <small>Конец повтора</small>}<small>Ширина {s.column_span} · порядок {s.sort_order}</small></button>;
+            {editable && !!w?.widths.length && <span className="drag-handle" aria-hidden="true">⠿</span>}{s.widget_name ?? w?.name}{s.id===first && <small>Начало повтора</small>}{s.id===last && <small>Конец повтора</small>}<small>Ширина {s.column_span} · порядок {s.sort_order}</small></button>;
         })}
       </div>
       {!busy && !layout?.slots.length && <p>Слотов пока нет.</p>}
