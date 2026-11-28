@@ -268,8 +268,10 @@ function methodsChart(
       label: `${shareText(c.sources.size, total)}%`,
       objected: c.objections.size > 0,
     })),
-    max: charts.scale === "leader" ? (supported[0]?.sources.size ?? total) : total,
-    badges: true,
+    // Шкала «лидер» по умолчанию: самый большой лепесток доходит до внешнего
+    // кольца (решение пользователя 29.11.2026) — иначе профиль мелкий.
+    max: charts.scale === "share" ? total : Math.max(...supported.map((c) => c.sources.size), 1),
+    vertexLabels: true,
     label: `Методы формообразования: ${supported.length} понятий`,
   });
   const legend = `<ul class="style-legend">${
@@ -348,10 +350,10 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
         label: `${count}`,
       };
     }),
-    max: charts.scale === "leader"
-      ? Math.max(...order.map((layer) => groups.get(layer.key)!.concepts.length))
-      : supported.length,
-    badges: true,
+    max: charts.scale === "share"
+      ? supported.length
+      : Math.max(...order.map((layer) => groups.get(layer.key)!.concepts.length), 1),
+    vertexLabels: true,
     label: `Морфологические признаки: ${supported.length} признаков в ${order.length} слоях`,
   });
   const layers = `<ul class="style-layers">${
@@ -380,11 +382,14 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
  * сам CSS (`:has()`), поэтому переключатель работает и без JavaScript — гость
  * тоже может выбрать схему (Р-65, Р-69). Идентификаторы и имя группы — от
  * префикса экземпляра, два виджета на странице не конфликтуют (С3).
+ *
+ * Радар стоит первым и отмечен по умолчанию: решение пользователя
+ * 29.11.2026 («радар основной выбор, кольца вторичный»).
  */
 function chartSwitchHtml(prefix: string, current: "rings" | "radar"): string {
   const options: { value: "rings" | "radar"; label: string }[] = [
-    { value: "rings", label: "Схема: кольцевые секторы" },
     { value: "radar", label: "Схема: радарная" },
+    { value: "rings", label: "Схема: кольцевые секторы" },
   ];
   return `<div class="style-chart-switch" role="group" aria-label="Вид диаграммы">${
     options.map((option) =>
@@ -403,12 +408,13 @@ function chartSwitchHtml(prefix: string, current: "rings" | "radar"): string {
 /**
  * Вид диаграмм в сводке.
  *
- * `style` — кольцевые секторы (по умолчанию) или радарные схемы. Выбор сделан
- * пользователем 28.11.2026 («давай сделаем два варианта, сравним»).
+ * `style` — радарные схемы (по умолчанию, решение пользователя 29.11.2026:
+ * «радар основной выбор, кольца вторичный») или кольцевые секторы.
  *
- * `scale` — как радар переносит долю на луч: `share` — доля от 100% оси
- * (честно, но профиль лидера занимает лишь часть круга), `leader` — доля от
- * лидера оси (профиль заполняет круг, но подписи остаются долями).
+ * `scale` — как радар переносит значение на луч: `leader` (по умолчанию) —
+ * доля от лидера оси, самый большой лепесток доходит до максимума диаграммы;
+ * `share` — доля от 100% оси (честно, но профиль лидера занимает лишь часть
+ * круга и детали не видны).
  */
 export interface ChartOptions {
   style?: "rings" | "radar";
@@ -439,9 +445,9 @@ interface CompactSummary {
  * JavaScript видит их целиком (Р-65, Р-69). Префикс экземпляра в идентифика-
  * торах паттернов — два виджета на одной странице не конфликтуют (С3).
  *
- * `charts` переключает вид диаграммы: `rings` (по умолчанию) — кольца,
- * `radar` — радарные схемы. Обе ветки берут одни и те же доли, поэтому
- * варианты можно сравнивать на одних и тех же данных.
+ * `charts` переключает вид диаграммы: `radar` (по умолчанию) — радарные
+ * схемы, `rings` — кольцевые секторы. Обе ветки берут одни и те же доли,
+ * поэтому варианты можно сравнивать на одних и тех же данных.
  */
 function compactSummary(links: Relation[], prefix: string, charts: ChartOptions = {}): CompactSummary {
   const axes = axisSummaries(links);
@@ -808,7 +814,7 @@ export function styleAttributionWidgetHtml(
   const head = `<details open class="parameter-set-relations style-analysis rel-box widget-chrome" data-parameter-set="${
     e(set.id)
   }" data-style-mode="${expanded ? "expanded" : "compact"}" data-chart-style="${
-    charts.style ?? "rings"
+    charts.style ?? "radar"
   }" data-style-instance="${e(prefix)}"${
     uid ? ` data-style-uid="${uid}"` : ""
   }>${widgetHead({ title: set.title, level: 2, profileId: set.links.length ? profileId : null })}`;
@@ -833,7 +839,7 @@ export function styleAttributionWidgetHtml(
     })
   }</fieldset></details>`;
   const summary = compactSummary(set.links, prefix, charts);
-  return head + (summary.hasDiagrams ? chartSwitchHtml(prefix, charts.style ?? "rings") : "") +
+  return head + (summary.hasDiagrams ? chartSwitchHtml(prefix, charts.style ?? "radar") : "") +
     summary.html + profileBlock + "</details>";
 }
 

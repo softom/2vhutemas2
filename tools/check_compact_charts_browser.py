@@ -1,12 +1,15 @@
-"""Компактная сводка виджета: кольца, сетка и высота (браузерная приёмка).
+"""Компактная сводка виджета: радар, сетка и высота (браузерная приёмка).
 
 Стенд собирает страницу из настоящего серверного кода (разметка виджета
 рендерится Deno-скриптом `tools/render_compact_fixture.ts`) и настоящего
 оформления (`web/src/styleAnalysis.css`, `web/src/widgetChrome.css`). Проверяется
 то, что видит читатель:
 
-  - сводка на профиле Гаосюна (2 направления, 6 методов, 9 признаков) короче
-    прежнего вертикального списка чипов;
+  - радар — основная схема по умолчанию, кольца переключаются и обратно;
+  - подписи стоят у вершин лепестков: справа в правой половине диаграммы,
+    слева в левой, а сама диаграмма — по центру ячейки;
+  - сводка на профиле Гаосюна (2 направления, 6 методов, 9 признаков) укладывается
+    в планку высоты;
   - ярус 2 — двумя рядами (методы над признаками), в каждом ряду диаграмма
     слева, список справа; названия не обрезаются никогда;
   - горизонтального переполнения нет;
@@ -33,12 +36,12 @@ ROOT = Path(__file__).parents[1]
 OLD_HEIGHT_DESKTOP = 425
 OLD_HEIGHT_MOBILE = 679
 # Решение пользователя 28.11.2026: названия не обрезаются, высота экономится
-# компоновкой. Полные названия требуют больше места, поэтому планка смещена
-# на замер новой раскладки (диаграмма слева, текст сплошным потоком):
-# 306 px на слоте 660 px и 410 px на слоте 390 px. Прежний вертикальный список
-# (425 / 679 px) остаётся верхней границей «худшего случая».
-MAX_DESKTOP = 340
-MAX_MOBILE = 460
+# компоновкой. Решение 29.11.2026: радар — основная схема, поэтому планка
+# смещена на радарную раскладку (диаграмма слева, текст сплошным потоком):
+# 558 px на слоте 660 px и 475 px на слоте 390 px. Кольцевой вариант (306 и
+# 443 px) остаётся нижней границей «худшего случая» по высоте.
+MAX_DESKTOP = 600
+MAX_MOBILE = 520
 # После правки 28.11.2026 направление — список плашек: колец два (методы и
 # признаки), секторов 6 + 4, пунктов легенды 6.
 EXPECT_RINGS = 2
@@ -92,6 +95,9 @@ def bundle_client() -> str:
 def build_page(widget: str, client: str, width: int) -> str:
     css = (
         "body{margin:0}"
+        # Глобальное правило сайта: без него раскладка стенда отличается от
+        # боевой (ширина блоков считается по-разному).
+        + "*{box-sizing:border-box}"
         + root_variables()
         + "\n"
         + (ROOT / "web/src/styleAnalysis.css").read_text(encoding="utf-8")
@@ -144,6 +150,31 @@ async def measure(page, width: int) -> dict:
             traitsChips: h('.style-chart-traits .style-traits'),
             rings: document.querySelectorAll('.chart-ring').length,
             radars: document.querySelectorAll('.chart-radar').length,
+            radarDots: document.querySelectorAll('.chart-radar-dot').length,
+            radarLabels: document.querySelectorAll('.chart-radar-label').length,
+            labelSpots: [...document.querySelectorAll('.chart-radar-label')].map((g) => {
+                const text = g.querySelector('text');
+                const dot = document.querySelector(
+                    '.chart-radar-dot[data-chart-key="' + CSS.escape(g.dataset.chartKey) + '"]');
+                if (!text || !dot) return null;
+                return {
+                    key: g.dataset.chartKey,
+                    value: text.textContent,
+                    anchor: text.getAttribute('text-anchor'),
+                    lx: Number(text.getAttribute('x')),
+                    ly: Number(text.getAttribute('y')),
+                    dx: Number(dot.getAttribute('cx')),
+                    dy: Number(dot.getAttribute('cy')),
+                };
+            }).filter(Boolean),
+            radarCentered: (() => {
+                const figure = document.querySelector('.style-chart-figure');
+                const radar = figure?.querySelector('.chart-radar');
+                if (!figure || !radar) return null;
+                const f = figure.getBoundingClientRect();
+                const r = radar.getBoundingClientRect();
+                return Math.round(Math.abs((r.left + r.width / 2) - (f.left + f.width / 2)));
+            })(),
             sectors: document.querySelectorAll('.chart-ring-sector').length,
             visibleFigure: (() => {
                 const figure = document.querySelector('.style-chart-figure');
@@ -286,8 +317,9 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
             problems.append(f"{label}: без клиента радаров {info['radars']}")
         if info["titles"] != EXPECT_SECTORS:
             problems.append(f"{label}: без клиента у секторов нет подписей — {info['titles']}")
-        # Схема переключается и без клиента: состояние держит сам CSS.
-        await page.click('.style-chart-choice[data-style-chart="radar"] + label')
+        # Схема переключается и без клиента: состояние держит сам CSS. По
+        # умолчанию — радар (решение пользователя 29.11.2026).
+        await page.click('.style-chart-choice[data-style-chart="rings"] + label')
         await page.wait_for_timeout(150)
         switched = await page.evaluate("""() => {
             const figure = document.querySelector('.style-chart-figure');
@@ -298,8 +330,21 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
                 ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
             };
         }""")
-        if not switched["radar"] or switched["ring"]:
+        if switched["radar"] or not switched["ring"]:
             problems.append(f"{label}: без клиента схема не переключается — {switched}")
+        await page.click('.style-chart-choice[data-style-chart="radar"] + label')
+        await page.wait_for_timeout(150)
+        back = await page.evaluate("""() => {
+            const figure = document.querySelector('.style-chart-figure');
+            const radarEl = figure?.querySelector('.chart-radar');
+            const ringEl = figure?.querySelector('.chart-ring');
+            return {
+                radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
+                ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+            };
+        }""")
+        if not back["radar"] or back["ring"]:
+            problems.append(f"{label}: без клиента радар не вернулся — {back}")
         # Родная подпись раскрывает профиль — без клиента это единственный путь.
         await page.click("[data-widget-profile] > summary")
         await page.wait_for_timeout(150)
@@ -360,8 +405,32 @@ async def main() -> int:
                     problems.append(f"{label}: радаров {info['radars']}")
                 if info["switches"] != 2:
                     problems.append(f"{label}: переключателей схемы {info['switches']}")
-                if info["visibleFigure"] != "ring":
-                    problems.append(f"{label}: по умолчанию видна не схема колец — {info['visibleFigure']}")
+                if info["visibleFigure"] != "radar":
+                    problems.append(
+                        f"{label}: по умолчанию видна не радарная схема — {info['visibleFigure']}"
+                    )
+                # Подписи у вершин лепестков: столько же, сколько точек, и каждая
+                # стоит у своей вершины — справа в правой половине, слева в левой
+                # (решение пользователя 29.11.2026).
+                if info["radarLabels"] != info["radarDots"]:
+                    problems.append(
+                        f"{label}: подписей у вершин {info['radarLabels']}, точек {info['radarDots']}"
+                    )
+                for spot in info["labelSpots"]:
+                    distance = ((spot["lx"] - spot["dx"]) ** 2 + (spot["ly"] - spot["dy"]) ** 2) ** 0.5
+                    if distance > 6:
+                        problems.append(
+                            f"{label}: подпись {spot['value']} не у вершины — {distance:.1f}"
+                        )
+                    if spot["anchor"] == "start" and spot["lx"] <= spot["dx"]:
+                        problems.append(f"{label}: подпись {spot['value']} справа не справа")
+                    if spot["anchor"] == "end" and spot["lx"] >= spot["dx"]:
+                        problems.append(f"{label}: подпись {spot['value']} слева не слева")
+                # Диаграмма стоит по центру ячейки.
+                if info["radarCentered"] is None or info["radarCentered"] > 1:
+                    problems.append(
+                        f"{label}: радар не по центру ячейки — {info['radarCentered']}"
+                    )
                 if info["legend"] != EXPECT_LEGEND or info["traits"] != EXPECT_TRAITS or info["layers"] != EXPECT_LAYERS:
                     problems.append(
                         f"{label}: легенда {info['legend']}, признаков {info['traits']}, слоёв {info['layers']}"
@@ -427,7 +496,10 @@ async def main() -> int:
         for problem in problems:
             print(" -", problem)
         return 1
-    print(f"ОК: сводка короче прежнего списка (было {OLD_HEIGHT_DESKTOP} px, стало не больше {round(MAX_DESKTOP)} px)")
+    print(
+        f"ОК: радарная раскладка в плане ({round(MAX_DESKTOP)} и {round(MAX_MOBILE)} px); "
+        f"прежний вертикальный список — {OLD_HEIGHT_DESKTOP} и {OLD_HEIGHT_MOBILE} px"
+    )
     return 0
 
 

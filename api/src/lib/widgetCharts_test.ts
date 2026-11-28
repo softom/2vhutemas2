@@ -74,7 +74,7 @@ Deno.test("radar draws one spoke per axis and keeps the share on the ray length"
   const svg = radarSvg({
     axes: [axis("a", 50, { color: "#A9381F", label: "50%" }), axis("b", 25, { color: "#437056" })],
     max: 100,
-    badges: true,
+    vertexLabels: true,
     label: "Две оси",
   });
   if (!svg.includes('viewBox="0 0 100 100"')) throw Error("нет сетки");
@@ -83,7 +83,7 @@ Deno.test("radar draws one spoke per axis and keeps the share on the ray length"
   if (!svg.includes("--chart-color:#A9381F")) throw Error("нет цвета понятия");
   if (!svg.includes('data-chart-key="a"')) throw Error("нет ключа пары с легендой");
   if (!svg.includes("<title>a — 50</title>")) throw Error("нет подписи оси");
-  if (!svg.includes("50%")) throw Error("нет подписи по периферии");
+  if (!svg.includes("50%")) throw Error("нет подписи у вершины");
   // Точка на половине максимума лежит вдвое ближе к центру, чем точка в максимуме.
   const dot = (key: string) => {
     const match = svg.match(
@@ -106,5 +106,55 @@ Deno.test("radar marks the objection with a dashed ring and keeps the colour of 
   });
   if (!svg.includes('class="chart-radar-objection"')) throw Error("нет метки оспаривания");
   if (!svg.includes("--chart-color:#A9381F")) throw Error("оспоривание заменило цвет");
-  if (svg.includes('class="chart-radar-badge"')) throw Error("значок есть без спроса");
+  if (svg.includes('class="chart-radar-label"')) throw Error("подпись есть без спроса");
+});
+
+Deno.test("radar puts the label at the vertex: right half to the right, left half to the left", () => {
+  const svg = radarSvg({
+    axes: [
+      axis("top", 10, { label: "10%" }),
+      axis("right", 10, { label: "20%" }),
+      axis("bottom", 10, { label: "30%" }),
+      axis("left", 10, { label: "40%" }),
+    ],
+    max: 10,
+    vertexLabels: true,
+  });
+  if ((svg.match(/class="chart-radar-label"/g) ?? []).length !== 4) {
+    throw Error("подписей у вершин не четыре");
+  }
+  const spot = (key: string) => {
+    const match = svg.match(
+      new RegExp(
+        `data-chart-key="${key}" aria-hidden="true"><text x="([\\d.-]+)" y="([\\d.-]+)" text-anchor="(\\w+)"`,
+      ),
+    );
+    if (!match) throw Error(`нет подписи у ${key}`);
+    return { x: Number(match[1]), y: Number(match[2]), anchor: match[3] };
+  };
+  const dot = (key: string) => {
+    const match = svg.match(
+      new RegExp(`class="chart-radar-dot" cx="([\\d.]+)" cy="([\\d.]+)" r="2.3"[^>]*data-chart-key="${key}"`),
+    );
+    if (!match) throw Error(`нет точки ${key}`);
+    return { x: Number(match[1]), y: Number(match[2]) };
+  };
+  // Справа от вершины — подпись пишется справа, слева — слева.
+  const right = spot("right");
+  if (right.anchor !== "start" || right.x <= dot("right").x) {
+    throw Error(`подпись справа не справа — ${JSON.stringify(right)}`);
+  }
+  const left = spot("left");
+  if (left.anchor !== "end" || left.x >= dot("left").x) {
+    throw Error(`подпись слева не слева — ${JSON.stringify(left)}`);
+  }
+  // Луч строго вверх или вниз: подпись над вершиной или под ней.
+  const top = spot("top");
+  if (top.anchor !== "middle" || top.y >= dot("top").y) {
+    throw Error(`подпись сверху не сверху — ${JSON.stringify(top)}`);
+  }
+  const bottom = spot("bottom");
+  if (bottom.anchor !== "middle" || bottom.y <= dot("bottom").y) {
+    throw Error(`подпись снизу не снизу — ${JSON.stringify(bottom)}`);
+  }
 });

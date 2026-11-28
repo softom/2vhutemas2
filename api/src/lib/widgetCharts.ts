@@ -131,7 +131,7 @@ export interface RadarAxis {
   title: string;
   /** Цвет оси из данных (HEX). Пусто — берётся цвет оси. */
   color?: string;
-  /** Короткая подпись в значке по периферии (обычно процент). */
+  /** Короткая подпись у вершины лепестка (обычно процент). */
   label?: string;
   /** Оспаривание: знак оси обведён пунктиром (Р2.5). */
   objected?: boolean;
@@ -146,26 +146,62 @@ export interface RadarOptions {
   radius?: number;
   /** Число колец сетки, включая внешнее. */
   rings?: number;
-  /** Значки с подписями по периферии — как в эталонной радарной схеме. */
-  badges?: boolean;
+  /** Подписи у вершин лепестков — решение пользователя 29.11.2026. */
+  vertexLabels?: boolean;
   /** Доступное имя диаграммы. */
   label?: string;
 }
 
-/** Точка на луче радара: от двенадцати часов по часовой стрелке. */
-function radarPoint(radius: number, index: number, total: number): [number, number] {
+/** Направление луча радара: от двенадцати часов по часовой стрелке. */
+function radarRay(index: number, total: number): [number, number] {
   const angle = (index * 360) / total - 90;
   const rad = (angle * Math.PI) / 180;
-  return [CENTER + radius * Math.cos(rad), CENTER + radius * Math.sin(rad)];
+  return [Math.cos(rad), Math.sin(rad)];
+}
+
+/** Точка на луче радара: от двенадцати часов по часовой стрелке. */
+function radarPoint(radius: number, index: number, total: number): [number, number] {
+  const [gx, gy] = radarRay(index, total);
+  return [CENTER + radius * gx, CENTER + radius * gy];
+}
+
+/**
+ * Место подписи у вершины лепестка.
+ *
+ * Решение пользователя 29.11.2026: текстовые подписи стоят у вершин, а не
+ * висят на внешней окружности — у вершины сразу видно, сколько лепесток
+ * стоит. В правой половине диаграммы подпись пишется справа от вершины, в
+ * левой — слева. Луч строго вверх или вниз: подпись встаёт над вершиной или
+ * под ней, чтобы не наезжать на соседние лепестки.
+ */
+function radarLabelSpot(
+  point: [number, number],
+  ray: [number, number],
+): {
+  x: number;
+  y: number;
+  anchor: "start" | "end" | "middle";
+  baseline: "auto" | "hanging" | "central";
+} {
+  const [gx, gy] = ray;
+  const gap = 2.8;
+  if (gx > 0.25) return { x: point[0] + gap, y: point[1], anchor: "start", baseline: "central" };
+  if (gx < -0.25) return { x: point[0] - gap, y: point[1], anchor: "end", baseline: "central" };
+  return gy < 0
+    ? { x: point[0], y: point[1] - gap - 1.4, anchor: "middle", baseline: "auto" }
+    : { x: point[0], y: point[1] + gap + 1.4, anchor: "middle", baseline: "hanging" };
 }
 
 /**
  * Радарная (спицевая) диаграмма целиком: сетка колец и лучей, профиль по
- * значениям осей, точки и значки по периферии. Чистый серверный SVG: гость
- * без JavaScript видит её целиком (Р-65, Р-69).
+ * значениям осей, точки и подписи у вершин лепестков. Чистый серверный SVG:
+ * гость без JavaScript видит её целиком (Р-65, Р-69).
  *
  * В отличие от кольца, где долю несёт угол сектора, здесь долю несёт длина
- * луча: внешнее кольцо — это `max` (обычно 100%).
+ * луча: внешнее кольцо — это `max`. Шкалу задаёт виджет: `max` равен лидеру
+ * оси, и самый большой лепесток доходит до внешнего кольца (решение
+ * пользователя 29.11.2026 — иначе профиль мелкий и деталей не видно); либо
+ * `max` равен 100% оси, если нужна честная доля от общего.
  */
 export function radarSvg(options: RadarOptions): string {
   const axes = options.axes ?? [];
@@ -202,7 +238,7 @@ export function radarSvg(options: RadarOptions): string {
     .join(" ");
   const shape = `<polygon class="chart-radar-profile" points="${profile}"/>`;
 
-  // Точки осей и значки по периферии.
+  // Точки осей и подписи у вершин лепестков.
   const marks: string[] = [];
   for (const { axis, index, point } of points) {
     const color = axis.color ? ` style="--chart-color:${axis.color}"` : "";
@@ -217,12 +253,15 @@ export function radarSvg(options: RadarOptions): string {
         `<circle class="chart-radar-objection" cx="${point[0].toFixed(2)}" cy="${point[1].toFixed(2)}" r="4" fill="none"${data}></circle>`,
       );
     }
-    if (!options.badges) continue;
-    const [bx, by] = radarPoint(radius + 7, index, total);
+    // Подпись у вершины: короткий текст (обычно процент) рядом с точкой.
+    if (!options.vertexLabels) continue;
     const text = axis.label ?? "";
+    if (!text) continue;
+    const spot = radarLabelSpot(point, radarRay(index, total));
     marks.push(
-      `<g class="chart-radar-badge"${color}${data}>${title}<circle cx="${bx.toFixed(2)}" cy="${by.toFixed(2)}" r="6.6"/>` +
-      `<text x="${bx.toFixed(2)}" y="${by.toFixed(2)}">${e(text)}</text></g>`,
+      `<g class="chart-radar-label"${color}${data} aria-hidden="true">` +
+      `<text x="${spot.x.toFixed(2)}" y="${spot.y.toFixed(2)}" text-anchor="${spot.anchor}" ` +
+      `dominant-baseline="${spot.baseline}">${e(text)}</text></g>`,
     );
   }
 

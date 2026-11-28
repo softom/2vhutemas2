@@ -78,6 +78,9 @@ def build_page(widget: str, client: str, width: int) -> str:
     return (
         "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\">"
         f"<style>{css}\n"
+        # Глобальное правило сайта: без него раскладка стенда отличается от
+        # боевой (ширина блоков считается по-разному).
+        "*{box-sizing:border-box}\n"
         ".slot{max-width:100%}\n"
         "</style></head><body>"
         f"<div class=\"slot\" style=\"width:{width}px\">{widget}</div>"
@@ -111,7 +114,7 @@ async def measure(page) -> dict:
             rings: widget.querySelectorAll('.chart-ring').length,
             radars: widget.querySelectorAll('.chart-radar').length,
             axes: widget.querySelectorAll('.chart-radar-dot').length,
-            badges: widget.querySelectorAll('.chart-radar-badge').length,
+            labels: widget.querySelectorAll('.chart-radar-label').length,
             legend: widget.querySelectorAll('.style-legend-item').length,
             plates: widget.querySelectorAll('.style-plate').length,
             chips: widget.querySelectorAll('.style-trait-chip').length,
@@ -155,6 +158,11 @@ async def main() -> int:
                         problems.append(f"{mode} @ {width}: видна схема {info['visible']}")
                     if mode == "radar" and (info["radars"] != 2 or info["axes"] < 8):
                         problems.append(f"{mode} @ {width}: радаров {info['radars']}, осей {info['axes']}")
+                    # Подписи у вершин лепестков: столько же, сколько точек.
+                    if mode == "radar" and info["labels"] != info["axes"]:
+                        problems.append(
+                            f"{mode} @ {width}: подписей у вершин {info['labels']}, осей {info['axes']}"
+                        )
                     if mode == "rings" and info["rings"] != 2:
                         problems.append(f"{mode} @ {width}: колец {info['rings']}")
                     suffix = "" if width == 660 else f"-{width}"

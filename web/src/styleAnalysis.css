@@ -200,8 +200,13 @@ dialog.widget-dialog::backdrop {
   align-items: start; gap: .1rem .7rem; min-width: 0;
 }
 /* В ячейке диаграммы лежат обе схемы — кольцо и радар: видно ту, что выбрана
-   переключателем в заголовке. */
-.style-analysis .style-chart-figure { min-width: 0; }
+   переключателем в заголовке. Схема стоит по центру ячейки, а поля слева и
+   справа оставлены подписям у вершин: они выходят за круг вбок. */
+.style-analysis .style-chart-figure {
+  min-width: 0;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding-inline: .5rem;
+}
 .style-analysis .style-chart-figure > .chart-radar { display: none; }
 .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
   .style-chart-figure > .chart-ring { display: none; }
@@ -229,6 +234,9 @@ dialog.widget-dialog::backdrop {
 .style-analysis .style-traits {
   display: block; min-width: 0; list-style: none; margin: 0; padding: 0; width: 100%;
   font-size: .72rem; line-height: 1.35;
+  /* Запас справа: последний чип в строке — inline-элемент, и его отступ с
+     полем не должны выходить за край слота (иначе горизонтальная прокрутка). */
+  padding-inline-end: .45rem;
 }
 /* Признак — «плашка» без рамки: заливка слоя и знак помечают слой, а текст
    переносится по словам и не обрезается. */
@@ -271,8 +279,10 @@ dialog.widget-dialog::backdrop {
   font-size: 11px; fill: var(--muted); font-family: inherit;
 }
 
-/* Радарная схема: сетка колец и лучей, профиль, точки и значки по периферии.
-   Долю несёт длина луча, а не угол сектора, — внешнее кольцо это 100%. */
+/* Радарная схема: сетка колец и лучей, профиль, точки и подписи у вершин
+   лепестков. Долю несёт длина луча, а не угол сектора: внешнее кольцо — это
+   лидер оси, и самый большой лепесток доходит до него (решение пользователя
+   29.11.2026). */
 .style-analysis .chart-radar { display: block; overflow: visible; }
 .style-analysis .chart-radar-ring {
   fill: none; stroke: var(--line); stroke-width: .35;
@@ -289,12 +299,13 @@ dialog.widget-dialog::backdrop {
 .style-analysis .chart-radar-objection {
   stroke: var(--style-negation-line, #9a6467); stroke-width: .7; stroke-dasharray: 1.6 1.4;
 }
-.style-analysis .chart-radar-badge circle {
-  fill: var(--chart-color, var(--axis-color, #327965));
-}
-.style-analysis .chart-radar-badge text {
-  font-size: 6.4px; fill: var(--bg, #fff); font-family: inherit;
-  text-anchor: middle; dominant-baseline: central;
+/* Подпись у вершины лепестка: цвет понятия из данных, светлая обводка вокруг
+   букв — иначе значение не читается поверх сетки. */
+.style-analysis .chart-radar-label text {
+  font-size: 6.4px; font-weight: 600; font-family: inherit;
+  fill: var(--chart-color, var(--text));
+  paint-order: stroke; stroke: var(--bg, #fff); stroke-width: 1.5px; stroke-linejoin: round;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Подсветка пары «сектор ↔ легенда»: активный остаётся, остальные гаснут. */
@@ -443,6 +454,11 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-chart .style-chart-figure > .chart-radar {
     width: 120px; height: 120px;
   }
+  /* Подписи у вершин в узком слоте: кегль в единицах сетки больше — схема
+     уменьшилась, а проценты должны остаться читаемыми. */
+  .style-analysis .style-chart .style-chart-figure > .chart-radar .chart-radar-label text {
+    font-size: 8.2px;
+  }
 }
 @container style-analysis (max-width: 18rem) {
   .style-analysis section[data-axis] > h3 { font-size: .78rem; }
@@ -453,12 +469,17 @@ dialog.widget-dialog::backdrop {
   }
 }
 
-/* 2.13. Радарная схема (сравнение 28.11.2026, решение 29.11.2026 — «оба, с
-   переключателем»): профиль читается по лучам, а схема крупнее — знаки с
-   долями по периферии иначе не читаются. Список названий — рядом, во всю
-   ширину колонки. */
+/* 2.13. Радарная схема — основная (решение пользователя 29.11.2026): профиль
+   читается по лучам, шкала «лидер» доводит самый большой лепесток до внешнего
+   кольца, а подписи стоят у вершин лепестков — их должно быть видно, поэтому
+   схема крупнее. Список названий — рядом, во всю ширину колонки. */
 .style-analysis .style-chart .chart-radar {
-  width: 190px; height: 190px; flex: none;
+  width: 230px; height: 230px; flex: none;
+}
+/* Радар признаков несёт меньше сведений, чем радар методов: четыре луча и
+   счётчики слоёв — он меньше (как кольцо признаков меньше кольца методов). */
+.style-analysis .style-chart-traits .chart-radar {
+  width: 190px; height: 190px;
 }
 
 /* 2.13.1. Переключатель вида диаграммы — в заголовке, рядом с шевроном

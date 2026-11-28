@@ -625,8 +625,12 @@ Deno.test("compact summary carries both schemes and switches them without a clie
   if (inputs.length !== 2) throw Error(`переключателей ${inputs.length}`);
   const marked = inputs.filter((tag) => tag.includes(" checked"));
   if (marked.length !== 1) throw Error(`отмечено ${marked.length}`);
-  if (!marked[0].includes('data-style-chart="rings"')) throw Error("по умолчанию не кольца");
-  if (!html.includes('data-style-chart="radar"')) throw Error("нет варианта радара в переключателе");
+  // Радар — основной выбор (решение пользователя 29.11.2026), и в переключателе
+  // он стоит первым.
+  if (!marked[0].includes('data-style-chart="radar"')) throw Error("по умолчанию не радар");
+  if (!inputs[0].includes('data-style-chart="radar"')) throw Error("радар не первый в переключателе");
+  if (!inputs[1].includes('data-style-chart="rings"')) throw Error("кольца не вторые в переключателе");
+  if (!html.includes('data-style-chart="rings"')) throw Error("нет варианта колец в переключателе");
   if (!html.includes('class="style-chart-icon"')) throw Error("нет пиктограмм в переключателе");
   // Переключение — состояние радио, а не клиент: разметка помечает выбранное.
   const radar = styleAttributionWidgetHtml(
@@ -641,10 +645,53 @@ Deno.test("compact summary carries both schemes and switches them without a clie
   if (radarMarked.length !== 1 || !radarMarked[0].includes('data-style-chart="radar"')) {
     throw Error("сервер не отметил радар выбранным");
   }
+  // Кольца остаются вторичным выбором — по требованию сервера.
+  const ringsHtml = styleAttributionWidgetHtml(
+    set as unknown as PublicRelationSet,
+    null,
+    3667,
+    { style: "rings" },
+  );
+  const ringsMarked = [...ringsHtml.matchAll(/<input class="style-chart-choice"[^>]*>/g)]
+    .map((m) => m[0])
+    .filter((tag) => tag.includes(" checked"));
+  if (ringsMarked.length !== 1 || !ringsMarked[0].includes('data-style-chart="rings"')) {
+    throw Error("сервер не отметил кольца выбранными");
+  }
   // Название понятия остаётся целиком в обоих режимах (решение 28.11.2026).
   if (!html.includes("Средовой метод") || !radar.includes("Средовой метод")) {
     throw Error("название метода потерялось");
   }
+});
+
+Deno.test("radar is scaled to the leader: the biggest petal reaches the outer ring", () => {
+  const set = diagramSet();
+  const distance = (html: string, key: string) => {
+    const match = html.match(
+      new RegExp(
+        `class="chart-radar-dot" cx="([\\d.]+)" cy="([\\d.]+)" r="2.3"[^>]*data-chart-key="${key}"`,
+      ),
+    );
+    if (!match) throw Error(`нет точки ${key}`);
+    return Math.hypot(Number(match[1]) - 50, Number(match[2]) - 50);
+  };
+  // Шкала «лидер» (по умолчанию): метод с тремя источниками доходит до
+  // внешнего кольца, а метод с одним — к трети луча.
+  const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3667);
+  const leader = distance(html, "concept-101");
+  const other = distance(html, "concept-102");
+  if (Math.abs(leader - 34) > 0.2) throw Error(`лидер не у внешнего кольца — ${leader}`);
+  if (Math.abs(leader / other - 3) > 0.05) throw Error(`доли лучей ${leader} и ${other}`);
+  // Шкала «доля от 100% оси» остаётся доступной: лидер — три источника из
+  // четырёх, то есть три четверти радиуса.
+  const share = styleAttributionWidgetHtml(
+    set as unknown as PublicRelationSet,
+    null,
+    3667,
+    { style: "radar", scale: "share" },
+  );
+  const shareLeader = distance(share, "concept-101");
+  if (Math.abs(shareLeader - 25.5) > 0.2) throw Error(`доля лидера ${shareLeader}`);
 });
 
 Deno.test("row hint brings the witnesses of that row only, and the full view agrees", () => {
