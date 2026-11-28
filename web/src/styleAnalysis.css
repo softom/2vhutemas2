@@ -120,7 +120,7 @@ dialog.widget-dialog::backdrop {
 }
 
 /* 2.4. Компактная сводка — двухъярусная графическая (Р2; ТЗ 28.11.2026):
-   ярус 1 — эпоха плашками, направление — плашкой или мини-кольцом с легендой;
+   ярус 1 — эпоха и направление плашками с долями;
    ярус 2 — кольцо методов и кольцо признаков по пяти физическим слоям здания.
    Геометрия строго прямоугольная (--radius), в духе Вх²; кольца — обычный
    SVG, их размер и цвет задаёт сам виджет. */
@@ -152,12 +152,6 @@ dialog.widget-dialog::backdrop {
 .style-analysis .style-plate-share {
   color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-
-/* Мини-кольцо яруса 1: кольцо и легенда рядом, в одну строку по высоте. */
-.style-analysis .style-mini {
-  display: flex; align-items: center; gap: .55rem; min-width: 0;
-}
-.style-analysis .style-mini .chart-ring { width: 76px; height: 76px; flex: none; }
 
 /* Легенда кольца: знак, ссылка, доля — в одну строку, длинное имя обрезается
    (полное имя — в подсказке и в раскрытом профиле). */
@@ -273,7 +267,9 @@ dialog.widget-dialog::backdrop {
 }
 .style-analysis .style-counter { white-space: nowrap; }
 
-/* 2.5. Раскрытый профиль в потоке карточки (Р3, Р6): заменяет компактную сводку. */
+/* 2.5. Раскрытый профиль в потоке карточки (Р3, Р6): заменяет компактную сводку.
+   Подпись профиля — запасной путь гостю без JavaScript; с клиентом управление
+   переключателем в заголовке (общий каркас «Вх²», web/src/widgetChrome.css). */
 .style-analysis .style-profile { margin: .45rem 0 0; }
 .style-analysis .style-profile[open] { margin-top: .2rem; }
 .style-analysis .style-profile > summary {
@@ -402,7 +398,6 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-score strong { flex-basis: 100%; white-space: normal; }
   .style-analysis .chart-ring { width: 84px; height: 84px; }
   .style-analysis .style-chart-traits .chart-ring { width: 72px; height: 72px; }
-  .style-analysis .style-mini .chart-ring { width: 66px; height: 66px; }
   .style-analysis .style-trait-link { max-width: 3.5rem; }
 }
 

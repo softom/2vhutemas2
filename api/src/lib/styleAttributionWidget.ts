@@ -4,6 +4,7 @@ import { conceptIconSvg } from "./conceptIcons.ts";
 import type { ConceptAxis } from "./conceptIcons.ts";
 import { donutSvg, type ChartSegment } from "./widgetCharts.ts";
 import { OTHER_TRAITS_LAYER, TRAIT_LAYERS, traitLayerOf, type TraitLayer } from "./traitLayers.ts";
+import { widgetHead } from "./widgetChrome.ts";
 import type { PublicRelationSet } from "./publicRelationSets.ts";
 import type { PublicCard } from "./publicCard.ts";
 
@@ -217,32 +218,17 @@ function conceptSegments(concepts: AxisConcept[], total: number): ChartSegment[]
 }
 
 /**
- * Ярус 1 — направление: плашка при одном понятии, мини-кольцо с легендой при
- * двух и более. Кольцо маленькое: ярус держит дискретные оси, детали — внизу.
+ * Ярус 1 — направление: список плашек с долями.
+ *
+ * Мини-кольцо направления снято решением пользователя 28.11.2026: ось
+ * «Направление (стиль)» снова читается списком — как до кольцового режима.
+ * Кольца остались в ярусе 2, где несёт доли методов и слои здания.
  */
-function stylesRow(concepts: AxisConcept[], total: number, prefix: string): string {
+function stylesRow(concepts: AxisConcept[], total: number): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
-  let body: string;
-  if (supported.length >= 2) {
-    const leader = supported[0];
-    const ring = donutSvg({
-      prefix,
-      key: "styles",
-      segments: conceptSegments(supported, total),
-      thickness: 20,
-      gap: 3,
-      centerText: `${shareText(leader.sources.size, total)}%`,
-      label: `Направление и школа: ${supported.length} понятий`,
-    });
-    const legend = `<ul class="style-legend style-legend-mini">${
-      supported.map((c) => legendHtml(c, total, "art_styles")).join("")
-    }</ul>`;
-    body = `<div class="style-mini">${ring}${legend}</div>`;
-  } else {
-    body = `<div class="style-plates">${
-      supported.map((c) => plateHtml(c, total, "art_styles")).join("")
-    }</div>`;
-  }
+  const body = `<div class="style-plates">${
+    supported.map((c) => plateHtml(c, total, "art_styles")).join("")
+  }</div>`;
   return `<section class="style-tier1-item" data-axis="art_styles"><h3 class="style-tier1-title">${
     e(AXIS_SHORT.art_styles)
   }</h3>${body}${objectionRows(concepts, "art_styles")}</section>`;
@@ -343,8 +329,7 @@ function traitsChart(concepts: AxisConcept[], prefix: string): string {
 /**
  * Компактная сводка (режим 1, Р2) — двухъярусная графическая:
  *
- *  - ярус 1: эпоха плашками; направление — плашкой при одном понятии и
- *    мини-кольцом с легендой при двух и более;
+ *  - ярус 1: эпоха плашками, направление — плашками с долями;
  *  - ярус 2: кольцо методов (честные доли 100%) и кольцо признаков (по пяти
  *    физическим слоям здания).
  *
@@ -381,7 +366,7 @@ function compactSummary(links: Relation[], prefix: string): string {
   const styles = ranked(axes.get("art_styles")!);
   if (styles.length) {
     axesFilled++;
-    tier1.push(stylesRow(styles, axes.get("art_styles")!.total, prefix));
+    tier1.push(stylesRow(styles, axes.get("art_styles")!.total));
   }
 
   const methods = ranked(axes.get("form_method")!);
@@ -709,13 +694,13 @@ export function styleAttributionWidgetHtml(
   // Режим 1 — компактный по умолчанию; «expanded» в макете открывает профиль (Р6).
   const expanded = design === "expanded";
   const prefix = instancePrefix("style", set.id);
-  const head = `<details open class="parameter-set-relations style-analysis rel-box" data-parameter-set="${
+  // Профиль — раскрываемый блок; его адрес знает и кнопка в заголовке, и клиент.
+  const profileId = `${prefix}-profile`;
+  const head = `<details open class="parameter-set-relations style-analysis rel-box widget-chrome" data-parameter-set="${
     e(set.id)
   }" data-style-mode="${expanded ? "expanded" : "compact"}" data-style-instance="${e(prefix)}"${
     uid ? ` data-style-uid="${uid}"` : ""
-  }><summary><span role="heading" aria-level="2">${
-    e(set.title)
-  }</span></summary>`;
+  }>${widgetHead({ title: set.title, level: 2, profileId: set.links.length ? profileId : null })}`;
   if (!set.links.length) {
     return head + '<p class="hint">Опубликованных связей пока нет.</p></details>';
   }
@@ -723,7 +708,9 @@ export function styleAttributionWidgetHtml(
   // если так задан макетом (Р6). Переход без перезагрузки (Р5). Свидетельства
   // строк в первичном HTML не лежат — они приходят по требованию (Р22);
   // вкладки «Близкие объекты» и «Источники» тоже подгружаются по требованию.
-  const profileBlock = `<details class="style-profile"${
+  // Родная подпись профиля — запасной путь гостю без JavaScript: клиент прячет
+  // её и оставляет управление в заголовке (общее правило «Вх²»).
+  const profileBlock = `<details class="style-profile" id="${e(profileId)}" data-widget-profile${
     expanded ? " open" : ""
   }><summary class="style-profile-toggle"><span class="style-when-closed">Развернуть профиль</span><span class="style-when-open">Свернуть профиль</span></summary><fieldset class="style-tabs"><legend>Стилистический анализ</legend>${
     tabInputs(prefix)

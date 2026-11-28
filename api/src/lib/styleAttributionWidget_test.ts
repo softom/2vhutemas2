@@ -258,7 +258,7 @@ Deno.test("concept icon shows in sources and similar objects", () => {
   if (!similar.includes("Модерн")) throw Error("потеряно название понятия");
 });
 
-Deno.test("compact summary shows a ring with the share of every concept by unique sources", () => {
+Deno.test("compact summary shows the direction as plates with shares by unique sources", () => {
   const citation = (source_entity_id: number, zone = "") => ({
     source_entity_id, source_slug: "s", source_title: "Источник", zone,
   });
@@ -279,25 +279,59 @@ Deno.test("compact summary shows a ring with the share of every concept by uniqu
   };
   const html = styleAnalysis({ relation_sets: [set] } as unknown as PublicCard);
   const summary = html.split('<div class="style-summary">')[1]?.split("</div></details>")[0] ?? "";
-  // Два понятия направления — мини-кольцо с легендой (ярус 1).
-  if (!summary.includes('class="chart-ring"')) throw Error("нет кольца");
-  if (!summary.includes('data-chart-key="concept-7"')) throw Error("нет сектора понятия");
-  if (!summary.includes('data-chart-key="concept-8"')) throw Error("нет второго сектора");
-  if (!summary.includes('data-concept-id="7"')) throw Error("нет uid понятия в секторе");
+  // Направление — список плашек: мини-кольца на оси больше нет (решение 28.11.2026).
+  if (summary.includes("chart-ring")) throw Error("на оси направления осталось кольцо");
+  if (summary.includes("style-mini")) throw Error("остался мёртвый класс мини-кольца");
+  const plates = summary.split('class="style-plate"').length - 1;
+  if (plates !== 2) throw Error(`плашек направления ${plates}`);
+  if (!summary.includes('href="/entities/modern"') || !summary.includes('href="/entities/architecture"')) {
+    throw Error("нет ссылок на понятия направления");
+  }
   // Доли — по уникальным источникам оси: 3 из 5 и 2 из 5.
   if (!summary.includes("60%") || !summary.includes("40%")) throw Error("нет долей по уникальным источникам");
   if (!summary.includes("Источники: 5") || !summary.includes("Связи: 3") || !summary.includes("Оси: 1")) {
     throw Error("нет итоговых счётчиков");
   }
-  if (!summary.includes("--chart-color:#A9381F")) throw Error("нет цвета понятия в секторе");
-  if (!summary.includes(conceptIconPaths("style_historicism"))) throw Error("нет знака в легенде");
+  if (!summary.includes("--concept-color:#A9381F")) throw Error("нет цвета понятия в плашке");
+  if (!summary.includes(conceptIconPaths("style_historicism"))) throw Error("нет знака в плашке");
   // Компактный режим — по умолчанию; профиль свёрнут и открывается по кнопке.
   if (!html.includes('data-style-mode="compact"')) throw Error("нет компактного режима");
-  if (!html.includes('<details class="style-profile">')) throw Error("профиль не свёрнут");
-  if (html.includes('<details class="style-profile" open>')) throw Error("профиль открыт по умолчанию");
+  if (!html.includes('<details class="style-profile"')) throw Error("профиль не свёрнут");
+  if (/<details class="style-profile"[^>]*\bopen\b>/.test(html)) throw Error("профиль открыт по умолчанию");
 });
 
-Deno.test("compact summary hatches the objection and keeps the colour of the concept", () => {
+Deno.test("header carries the profile toggle and the profile keeps its own address", () => {
+  const link = {
+    id: 1, other_id: 7, other_type_code: "art_styles", other_title: "Модерн", other_slug: "modern",
+    role: "classification_membership", role_id: "membership", role_title: "Принадлежность",
+    concept_icon: "style_historicism", concept_color: "#A9381F",
+    citations: [{ source_entity_id: 1, source_slug: "s", source_title: "Источник" }],
+  };
+  const set = { id: "s", code: "style_solutions", title: "Стили", fields: [], links: [link] };
+  const html = styleAnalysis({ relation_sets: [set] } as unknown as PublicCard);
+  // Переключатель — в заголовке, с пиктограммой; без клиента он скрыт.
+  if (!html.includes("data-widget-profile-toggle")) throw Error("нет переключателя в заголовке");
+  if (!html.includes('class="widget-chrome-icon"')) throw Error("нет пиктограммы");
+  if (!html.includes('stroke="currentColor"')) throw Error("пиктограмма не текущим цветом");
+  if (!/<button[^>]*data-widget-profile-toggle[^>]*\bhidden\b/.test(html)) {
+    throw Error("переключатель виден без клиента");
+  }
+  // Кнопка указывает на блок профиля, и он один на экземпляр.
+  const target = html.match(/data-widget-profile-target="([^"]+)"/)?.[1] ?? "";
+  if (!target) throw Error("нет адреса профиля");
+  if (!html.includes(`aria-controls="${target}"`)) throw Error("нет связи кнопки с профилем");
+  if (!html.includes(`id="${target}"`)) throw Error("у профиля нет своего адреса");
+  if (!html.includes("data-widget-profile")) throw Error("профиль не помечен");
+  // Родная подпись профиля остаётся: это путь гостя без JavaScript (Р-65).
+  if (!html.includes("Развернуть профиль")) throw Error("нет запасной подписи профиля");
+  // Пустой виджет профиля не имеет — переключатель ему не нужен.
+  const empty = styleAnalysis({
+    relation_sets: [{ id: "s", code: "style_solutions", title: "Стили", fields: [], links: [] }],
+  } as unknown as PublicCard);
+  if (empty.includes("data-widget-profile-toggle")) throw Error("у пустого виджета есть переключатель");
+});
+
+Deno.test("compact summary marks the objection and keeps the colour of the concept", () => {
   const link = {
     id: 1, other_id: 7, other_type_code: "art_styles", other_title: "Модерн", other_slug: "modern",
     role: "classification_membership", role_id: "membership", role_title: "Принадлежность",
@@ -325,9 +359,10 @@ Deno.test("compact summary hatches the objection and keeps the colour of the con
   const set = { id: "s", code: "style_solutions", title: "Стили", fields: [], links: [link, negation, second, trait] };
   const html = styleAnalysis({ relation_sets: [set] } as unknown as PublicCard);
   const summary = html.split('<div class="style-summary">')[1]?.split("</div></details>")[0] ?? "";
-  // Оспаривание: цвет сектора сохраняется, поверх — диагональная штриховка (Р2.5).
-  if (!summary.includes('class="chart-ring-hatch"')) throw Error("оспоривание не заштриховано");
-  if (!summary.includes("--chart-color:#A9381F")) throw Error("оспоривание заменило цвет");
+  // Оспаривание: плашка помечена, её цвет не меняется (Р2.5).
+  if (!summary.includes('data-objected="true"')) throw Error("оспоривание не помечено");
+  if (!summary.includes("style-objection-mark")) throw Error("нет маркера оспаривания");
+  if (!summary.includes("--concept-color:#A9381F")) throw Error("оспоривание заменило цвет");
   if (!summary.includes("Оспаривается: 1 ист.")) throw Error("нет счётчика оспаривания");
   // Признаки — по слою здания, без чисел долей (Р2.4).
   const traits = summary.split('data-axis="morphological_trait"')[1] ?? "";
@@ -346,9 +381,11 @@ Deno.test("expanded design opens the profile and hides the compact summary", () 
   const set = { id: "s", code: "style_solutions", title: "Стили", fields: [], links: [link] };
   const html = styleAnalysis({ relation_sets: [set] } as unknown as PublicCard, "expanded");
   if (!html.includes('data-style-mode="expanded"')) throw Error("нет раскрытого режима");
-  if (!html.includes('<details class="style-profile" open>')) throw Error("профиль не открыт");
+  if (!/<details class="style-profile"[^>]*\bopen\b>/.test(html)) throw Error("профиль не открыт");
   if (!html.includes('<div class="style-summary">')) throw Error("нет сводки в разметке");
   if (!html.includes("Свернуть профиль")) throw Error("нет подписи закрытия");
+  // Переключатель в заголовке знает, что профиль раскрыт (состояние — у клиента).
+  if (!html.includes('aria-expanded="false"')) throw Error("нет состояния переключателя");
 });
 
 Deno.test("compact summary falls back to the axis colour and icon", () => {

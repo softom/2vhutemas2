@@ -1,5 +1,6 @@
 /** Небольшие улучшения готового HTML. Данные и текст уже на странице. */
 import { bindSearchKeys, openSearch } from "./search/keys";
+import { mountWidgetChrome } from "./widgetChrome";
 
 /** Гость читает готовый HTML, без загрузки клиента авторизации. */
 async function authenticatedCard() {
@@ -93,6 +94,8 @@ export async function enhancePublicPage() {
     host?.dispatchEvent(new CustomEvent("rel-extra", { detail: box!.checked }));
   });
   await authenticatedCard();
+  // Общий каркас виджетов: после карточки редактора она перерисовывает разметку.
+  mountWidgetChrome();
   // «Стилистические решения»: поп-ап полного вида и подгрузка частей
   // (Р4, Р21, Р22). После карточки редактора: она перерисовывает разметку.
   if (document.querySelector(".style-analysis[data-style-uid]")) {
