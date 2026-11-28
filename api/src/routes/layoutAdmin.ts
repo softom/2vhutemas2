@@ -119,8 +119,8 @@ layoutAdmin.post("/layouts", (c) =>
   write(c, async (q, b) => {
     const columns = b.grid_columns === undefined ? 3 : integer(b.grid_columns);
     if (columns !== 3 && columns !== 4) invalid("Макет поддерживает три или четыре колонки");
-    return (await q`insert into app.layouts(page_id,name,grid_columns)
-      values(${uuid(b.page_id)},${name(b.name)},${columns}) returning *`)[0];
+    return (await q`insert into app.layouts(page_id,name,grid_columns,draft_type_id)
+      values(${uuid(b.page_id)},${name(b.name)},${columns},${b.draft_type_id == null ? null : uuid(b.draft_type_id)}) returning *`)[0];
   }));
 layoutAdmin.post("/layouts/:id/copy", (c) =>
   write(c, async (q, b) => {
@@ -131,7 +131,7 @@ layoutAdmin.post("/layouts/:id/copy", (c) =>
     if (!source) missing();
     const [copy] = await q<
       { id: string }
-    >`insert into app.layouts(page_id,name,grid_columns) values(${source.page_id},${name(b.name)},${source.grid_columns}) returning id`;
+    >`insert into app.layouts(page_id,name,grid_columns,draft_type_id) values(${source.page_id},${name(b.name)},${source.grid_columns},${b.draft_type_id == null ? null : uuid(b.draft_type_id)}) returning id`;
     await q`insert into app.page_layout(layout_id,widget_id,sort_order,row_start,column_start,row_span,column_span,design,display_options,call_params)
     select ${copy.id},widget_id,sort_order,row_start,column_start,row_span,column_span,design,display_options,call_params from app.page_layout where layout_id=${id}`;
     await q`update app.layouts dest set source_type_id=src.source_type_id,filter_type_id=src.filter_type_id,
@@ -274,7 +274,7 @@ layoutAdmin.get("/page-editor", async c => {
     sql`select id,name,current_layout_id from app.pages order by name,id`,
     sql`select t.id,t.parent_id,t.code,t.title_ru as name,p.layout_id from app.entity_types t
       left join app.type_presentations p on p.type_id=t.id and p.mode='card' order by t.title_ru,t.id`,
-    sql`select id,page_id,name,assigned from app.layouts order by name,id`,
+    sql`select id,page_id,name,assigned,draft_type_id from app.layouts order by name,id`,
     sql<{id:string;name:string;renderer_key:string}>`select id,name,renderer_key from app.widgets order by name,id`,
   ]);
   return c.json({ card_page_id: CARD_PAGE_ID, pages, types, layouts, widgets: widgets.map(widget => {

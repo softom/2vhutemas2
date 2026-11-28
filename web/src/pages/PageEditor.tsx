@@ -6,7 +6,7 @@ import { request } from "../api";
 
 type Named = { id: string; name: string };
 type Page = Named & { current_layout_id: string | null };
-type Summary = Named & { page_id: string; assigned: boolean };
+type Summary = Named & { page_id: string; assigned: boolean; draft_type_id?: string | null };
 export type Slot = { id: string; widget_id: string; widget_name: string; sort_order: number; row_start: number;
   design: string | null; display_options: Values; call_params: Values; column_start: number; row_span: number; column_span: number };
 export type Layout = Summary & Selection & { revision: number; grid_columns: 3 | 4; slots: Slot[] };
@@ -63,7 +63,10 @@ function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; type
   const [marks,setMarks] = useState<{layoutId:string;first:string;last:string} | null>(null);
   const slot = layout?.slots.find(s => s.id === selected);
   const inherited = !!typeId && active && !catalog.types.find(t => t.id === typeId)?.layout_id;
-  const firstVersion = versions[0]?.id ?? "";
+  const [other,setOther] = useState(false);
+  const own = versions.filter(l => !typeId || l.id===active || (!l.assigned && l.draft_type_id===typeId));
+  const visible = other ? versions.filter(l=>!own.includes(l)) : own;
+  const firstVersion = own[0]?.id ?? "";
   useEffect(() => {
     const ctrl = new AbortController();
     async function init() {
@@ -95,7 +98,7 @@ function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; type
       await request("/admin/"+target+"/layout", {method:"POST",body:JSON.stringify({
         layout_id:layout.id, expected_layout_id:previous ?? null, expected_revision:layout.revision
       })});
-      setActive(layout.id); setLayout({...layout,assigned:true});
+      setOther(false); setActive(layout.id); setLayout({...layout,assigned:true});
       await onAssigned();
     } catch(e) { setError(errorText(e)); }
     finally { setBusy(false); }
@@ -104,17 +107,23 @@ function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; type
     setBusy(true); setError("");
     try {
       const l = await request<Layout>(layout ? "/admin/layouts/"+layout.id+"/copy" : "/admin/layouts", {
-        method:"POST",body:JSON.stringify({name:name.trim(),page_id:page.id,grid_columns:4}),
+        method:"POST",body:JSON.stringify({name:name.trim(),page_id:page.id,grid_columns:4,draft_type_id:typeId || null}),
       });
-      onCreated(l); setChosen(l.id);
+      onCreated(l); setOther(false); setChosen(l.id);
     } catch(e) {setError(errorText(e)); setBusy(false);}
   }
   return <>
     <div className="pe-controls">
-      <label>Макет<select aria-label="Макет" value={chosen} disabled={!ready || busy} onChange={e=>setChosen(e.target.value)}>
-        <option value="">Новый пустой макет</option>
-        {versions.map(l=><option key={l.id} value={l.id}>{l.name}{l.id===active ? " · действует" : ""}</option>)}
+      <label>Макет<select aria-label="Макет" value={chosen} disabled={!ready || busy} onChange={e=>{
+        if(e.target.value==="other"){
+          setOther(true);setChosen(versions.find(l=>!own.includes(l))?.id ?? "");
+        } else setChosen(e.target.value);
+      }}>
+        {!other && <option value="">Новый пустой макет</option>}
+        {visible.map(l=><option key={l.id} value={l.id}>{l.name}{l.id===active ? " · действует" : ""}</option>)}
+        {!other && typeId && versions.length>own.length && <option value="other">Выбрать макет другого типа…</option>}
       </select></label>
+      {other && <button disabled={busy} onClick={()=>{setOther(false);setChosen(active ?? firstVersion);}}>К макетам выбранного типа</button>}
       <label>Название рабочей копии<input value={name} disabled={!ready || busy} onChange={e=>setName(e.target.value)}/></label>
       <button disabled={!ready || busy || !name.trim() || (!!chosen && !layout)} onClick={create}>{chosen ? "Создать рабочую копию" : "Создать макет"}</button>
       {layout && chosen !== active && <button disabled={busy} onClick={assign}>
