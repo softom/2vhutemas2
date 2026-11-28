@@ -17,7 +17,8 @@ type Evidence = {
 };
 export function axisCoverage(evidence: Evidence[], task: Record<string, unknown>) {
   function threshold(key: typeof thresholdFields[number]) {
-    const value = task[key];
+    const stored = task[key];
+    const value = typeof stored === "string" && stored.trim() ? Number(stored) : stored;
     if (typeof value !== "number" || !Number.isFinite(value) || (key.endsWith("concepts") && !Number.isInteger(value)) || value < 1) {
       throw new Error("Некорректный порог исследования " + key);
     }
