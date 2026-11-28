@@ -99,6 +99,34 @@ Deno.test("radar draws one spoke per axis and keeps the share on the ray length"
   if (radarSvg({ axes: [] }) !== "") throw Error("пустой радар не пуст");
 });
 
+Deno.test("radar keeps the zero axis: the label leaves the centre and the grid stays round", () => {
+  const svg = radarSvg({
+    axes: [axis("a", 10, { label: "100%" }), axis("b", 0, { label: "0%" })],
+    max: 10,
+    vertexLabels: true,
+  });
+  // Две оси: сетка — круги, профиль — отрезок. Многоугольник из двух вершин
+  // выродился бы в линию, и диаграмма выглядела бы сломанной.
+  if (!svg.includes('<circle class="chart-radar-ring"')) throw Error("сетка не круговая");
+  if (svg.includes('class="chart-radar-ring" points')) throw Error("многоугольник при двух осях");
+  if (!svg.includes('class="chart-radar-profile" points')) throw Error("профиль не отрезок");
+  // При одной оси профиль — луч от центра к точке.
+  const one = radarSvg({ axes: [axis("a", 10, { label: "100%" })], max: 10, vertexLabels: true });
+  if (!one.includes('class="chart-radar-profile" x1=')) throw Error("профиль-луч не нарисован");
+  if (one.includes('class="chart-radar-profile" points')) throw Error("профиль у одной оси — многоугольник");
+  // Подпись нулевой оси не слипается с центром.
+  const spot = svg.match(
+    /data-chart-key="b" aria-hidden="true"><text x="([\d.-]+)" y="([\d.-]+)"/,
+  );
+  if (!spot) throw Error("нет подписи нулевой оси");
+  const distance = Math.hypot(Number(spot[1]) - 50, Number(spot[2]) - 50);
+  if (distance < 8) throw Error(`подпись нулевой оси у самого центра — ${distance}`);
+  // Нулевая точка — в центре.
+  const dot = svg.match(/class="chart-radar-dot" cx="([\d.]+)" cy="([\d.]+)" r="2.3"[^>]*data-chart-key="b"/);
+  if (!dot) throw Error("нет точки нулевой оси");
+  if (Number(dot[1]) !== 50 || Number(dot[2]) !== 50) throw Error("точка нулевой оси не в центре");
+});
+
 Deno.test("radar marks the objection with a dashed ring and keeps the colour of the concept", () => {
   const svg = radarSvg({
     axes: [axis("a", 10, { color: "#A9381F", objected: true }), axis("b", 20)],

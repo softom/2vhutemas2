@@ -235,6 +235,21 @@ function stylesRow(concepts: AxisConcept[], total: number): string {
 }
 
 /**
+ * Подпись оси для радара: у понятия без положительной поддержки — ноль, и
+ * это видно по подписи (решение пользователя 29.11.2026: категории с нулём
+ * не прячем).
+ */
+function methodTitle(concept: AxisConcept, total: number): string {
+  const share = `${shareText(concept.sources.size, total)}%`;
+  if (concept.sources.size > 0) {
+    return `${concept.link.other_title} — ${share} · ${concept.sources.size} ист.`;
+  }
+  return concept.objections.size > 0
+    ? `${concept.link.other_title} — ${share} · оспаривается (${concept.objections.size} ист.)`
+    : `${concept.link.other_title} — ${share}`;
+}
+
+/**
  * Ярус 2 — кольцо методов: доли честные, сумма 100%, цвет сектора — цвет
  * понятия из данных (Р2.2, Р25).
  *
@@ -257,22 +272,25 @@ function methodsChart(
     thickness: 17,
     gap: 2.5,
     centerText: `${supported.length} мет.`,
-    label: `Методы формообразования: ${supported.length} понятий`,
+    label: `Методы формообразования: ${concepts.length} понятий`,
   });
   const radar = radarSvg({
-    axes: supported.map((c): RadarAxis => ({
+    // Радар берёт все понятия оси, включая те, у которых нет положительной
+    // поддержки: категория с нулём — тоже категория, и прятать её нельзя
+    // (решение пользователя 29.11.2026).
+    axes: concepts.map((c): RadarAxis => ({
       key: conceptKey(c),
       value: c.sources.size,
-      title: `${c.link.other_title} — ${shareText(c.sources.size, total)}% · ${c.sources.size} ист.`,
+      title: methodTitle(c, total),
       color: conceptColor(c.link.concept_color),
       label: `${shareText(c.sources.size, total)}%`,
       objected: c.objections.size > 0,
     })),
     // Шкала «лидер» по умолчанию: самый большой лепесток доходит до внешнего
     // кольца (решение пользователя 29.11.2026) — иначе профиль мелкий.
-    max: charts.scale === "share" ? total : Math.max(...supported.map((c) => c.sources.size), 1),
+    max: charts.scale === "share" ? total : Math.max(...concepts.map((c) => c.sources.size), 1),
     vertexLabels: true,
-    label: `Методы формообразования: ${supported.length} понятий`,
+    label: `Методы формообразования: ${concepts.length} понятий`,
   });
   const legend = `<ul class="style-legend">${
     supported.map((c) => legendHtml(c, total, "form_method")).join("")
@@ -304,6 +322,11 @@ function traitChip(concept: AxisConcept, layer: TraitLayer): string {
  *
  * В радарном варианте слои становятся лучами: длина луча — доля признаков
  * слоя, те же числа, что и у секторов кольца.
+ *
+ * Слои показываются все, включая пустые: пустой слой — тоже категория оси.
+ * Когда пустые слои прятали, радар сходился к одной оси и ломался: сетка
+ * вырождалась в точку, профиль — в отрезок (решение пользователя
+ * 29.11.2026: «не прятать категории с 0%»).
  */
 function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptions): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
@@ -314,15 +337,19 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
     group.concepts.push(concept);
     groups.set(layer.key, group);
   }
-  const order = [...TRAIT_LAYERS, OTHER_TRAITS_LAYER].filter((layer) => groups.has(layer.key));
-  const segments: ChartSegment[] = order.map((layer) => {
-    const count = groups.get(layer.key)!.concepts.length;
+  // Пять физических слоёв — всегда; «Прочие признаки» — только если в них
+  // что-то есть (иначе это пустая категория, а не категория).
+  const other = groups.has(OTHER_TRAITS_LAYER.key) ? [OTHER_TRAITS_LAYER] : [];
+  const order = [...TRAIT_LAYERS, ...other];
+  const countOf = (layer: TraitLayer): number => groups.get(layer.key)?.concepts.length ?? 0;
+  const layerTitle = (layer: TraitLayer, count: number): string =>
+    `${layer.fullTitle} — ${count} ${plural(count, "признак", "признака", "признаков")}`;
+  const segments: ChartSegment[] = order.filter((layer) => countOf(layer) > 0).map((layer) => {
+    const count = countOf(layer);
     return {
       key: `layer-${layer.key}`,
       value: count,
-      title: `${layer.fullTitle} — ${count} ${
-        plural(count, "признак", "признака", "признаков")
-      }`,
+      title: layerTitle(layer, count),
       color: layer.color,
     };
   });
@@ -339,26 +366,24 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
   });
   const radar = radarSvg({
     axes: order.map((layer): RadarAxis => {
-      const count = groups.get(layer.key)!.concepts.length;
+      const count = countOf(layer);
       return {
         key: `layer-${layer.key}`,
         value: count,
-        title: `${layer.fullTitle} — ${count} ${
-          plural(count, "признак", "признака", "признаков")
-        }`,
+        title: layerTitle(layer, count),
         color: layer.color,
         label: `${count}`,
       };
     }),
     max: charts.scale === "share"
       ? supported.length
-      : Math.max(...order.map((layer) => groups.get(layer.key)!.concepts.length), 1),
+      : Math.max(...order.map(countOf), 1),
     vertexLabels: true,
     label: `Морфологические признаки: ${supported.length} признаков в ${order.length} слоях`,
   });
   const layers = `<ul class="style-layers">${
     order.map((layer) => {
-      const count = groups.get(layer.key)!.concepts.length;
+      const count = countOf(layer);
       return `<li class="style-layer-item" data-chart-key="layer-${e(layer.key)}" style="--concept-color:${
         layer.color
       }"><span class="style-layer-dot"></span><span class="style-layer-name">${
@@ -369,7 +394,7 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
   return `<section class="style-chart style-chart-traits" data-axis="morphological_trait"><h3 class="style-chart-title">${
     e(AXIS_SHORT.morphological_trait)
   }</h3>${layers}<div class="style-chart-body"><div class="style-chart-figure">${ring}${radar}</div><ul class="style-traits">${
-    order.flatMap((layer) => groups.get(layer.key)!.concepts.map((c) => traitChip(c, layer))).join("")
+    order.flatMap((layer) => (groups.get(layer.key)?.concepts ?? []).map((c) => traitChip(c, layer))).join("")
   }</ul></div>${
     objectionRows(concepts, "morphological_trait")
   }</section>`;

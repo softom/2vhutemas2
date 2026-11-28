@@ -43,13 +43,15 @@ OLD_HEIGHT_MOBILE = 679
 MAX_DESKTOP = 600
 MAX_MOBILE = 520
 # После правки 28.11.2026 направление — список плашек: колец два (методы и
-# признаки), секторов 6 + 4, пунктов легенды 6.
+# признаки), секторов 6 + 4, пунктов легенды 6. Слои признаков — все пять
+# физических слоёв реестра, включая пустые (решение пользователя 29.11.2026:
+# категории с нулём не прячем).
 EXPECT_RINGS = 2
 EXPECT_RADARS = 2
 EXPECT_SECTORS = 10
 EXPECT_LEGEND = 6
 EXPECT_TRAITS = 9
-EXPECT_LAYERS = 4
+EXPECT_LAYERS = 5
 
 
 def root_variables() -> str:
@@ -152,6 +154,9 @@ async def measure(page, width: int) -> dict:
             radars: document.querySelectorAll('.chart-radar').length,
             radarDots: document.querySelectorAll('.chart-radar-dot').length,
             radarLabels: document.querySelectorAll('.chart-radar-label').length,
+            traitAxes: document.querySelectorAll('.chart-radar-dot[data-chart-key^="layer-"]').length,
+            emptyLayers: [...document.querySelectorAll('.style-layer-item')].filter((li) =>
+                li.querySelector('.style-layer-count')?.textContent.trim() === '0').length,
             labelSpots: [...document.querySelectorAll('.chart-radar-label')].map((g) => {
                 const text = g.querySelector('text');
                 const dot = document.querySelector(
@@ -418,7 +423,14 @@ async def main() -> int:
                     )
                 for spot in info["labelSpots"]:
                     distance = ((spot["lx"] - spot["dx"]) ** 2 + (spot["ly"] - spot["dy"]) ** 2) ** 0.5
-                    if distance > 6:
+                    if spot["dx"] == 50 and spot["dy"] == 50:
+                        # Нулевая ось: вершина в центре, подпись отодвинута по
+                        # лучу, иначе нули слиплись бы в одну точку.
+                        if distance < 8:
+                            problems.append(
+                                f"{label}: подпись нулевой оси у самого центра — {distance:.1f}"
+                            )
+                    elif distance > 6:
                         problems.append(
                             f"{label}: подпись {spot['value']} не у вершины — {distance:.1f}"
                         )
@@ -431,6 +443,14 @@ async def main() -> int:
                     problems.append(
                         f"{label}: радар не по центру ячейки — {info['radarCentered']}"
                     )
+                # Пустые слои не прячем: радар признаков держит все слои
+                # реестра, иначе он сходится к одной оси и ломается.
+                if info["traitAxes"] < EXPECT_LAYERS:
+                    problems.append(
+                        f"{label}: осей признаков {info['traitAxes']}, ожидалось {EXPECT_LAYERS}"
+                    )
+                if info["emptyLayers"] < 1:
+                    problems.append(f"{label}: пустые слои не показаны")
                 if info["legend"] != EXPECT_LEGEND or info["traits"] != EXPECT_TRAITS or info["layers"] != EXPECT_LAYERS:
                     problems.append(
                         f"{label}: легенда {info['legend']}, признаков {info['traits']}, слоёв {info['layers']}"

@@ -166,17 +166,30 @@ function radarPoint(radius: number, index: number, total: number): [number, numb
 }
 
 /**
+ * Радиус подписи у нулевой оси.
+ *
+ * У оси без поддержки вершина — в центре, и подписи всех нулевых осей
+ * слиплись бы в одну точку. Такую подпись отодвигают по лучу: рядом с
+ * центром — значит «ноль», и читать можно.
+ */
+const ZERO_LABEL_RADIUS = 9;
+
+/**
  * Место подписи у вершины лепестка.
  *
  * Решение пользователя 29.11.2026: текстовые подписи стоят у вершин, а не
- * висят на внешней окружности — у вершины сразу видно, сколько лепесток
+ * висят на внешней окружности — у вершины сразу видно, сколько лепестков
  * стоит. В правой половине диаграммы подпись пишется справа от вершины, в
  * левой — слева. Луч строго вверх или вниз: подпись встаёт над вершиной или
  * под ней, чтобы не наезжать на соседние лепестки.
+ *
+ * `share` — доля оси: у нулевой оси вершина в центре, и подпись отодвигается
+ * по лучу (см. `ZERO_LABEL_RADIUS`).
  */
 function radarLabelSpot(
   point: [number, number],
   ray: [number, number],
+  share: number,
 ): {
   x: number;
   y: number;
@@ -185,11 +198,14 @@ function radarLabelSpot(
 } {
   const [gx, gy] = ray;
   const gap = 2.8;
-  if (gx > 0.25) return { x: point[0] + gap, y: point[1], anchor: "start", baseline: "central" };
-  if (gx < -0.25) return { x: point[0] - gap, y: point[1], anchor: "end", baseline: "central" };
+  const base: [number, number] = share <= 0
+    ? [CENTER + ZERO_LABEL_RADIUS * gx, CENTER + ZERO_LABEL_RADIUS * gy]
+    : point;
+  if (gx > 0.25) return { x: base[0] + gap, y: base[1], anchor: "start", baseline: "central" };
+  if (gx < -0.25) return { x: base[0] - gap, y: base[1], anchor: "end", baseline: "central" };
   return gy < 0
-    ? { x: point[0], y: point[1] - gap - 1.4, anchor: "middle", baseline: "auto" }
-    : { x: point[0], y: point[1] + gap + 1.4, anchor: "middle", baseline: "hanging" };
+    ? { x: base[0], y: base[1] - gap - 1.4, anchor: "middle", baseline: "auto" }
+    : { x: base[0], y: base[1] + gap + 1.4, anchor: "middle", baseline: "hanging" };
 }
 
 /**
@@ -212,18 +228,26 @@ export function radarSvg(options: RadarOptions): string {
   const total = axes.length;
   const points = axes.map((axis, index) => {
     const share = max > 0 ? Math.min(1, Math.max(0, axis.value / max)) : 0;
-    return { axis, index, point: radarPoint(radius * share, index, total) };
+    return { axis, index, share, point: radarPoint(radius * share, index, total) };
   });
 
-  // Сетка: кольца и лучи — тонкие, цветом темы.
+  // Сетка: кольца и лучи — тонкие, цветом темы. Осей меньше трёх — сетку
+  // рисуем кругами: многоугольник из одной-двух вершин вырождается в точку
+  // или линию, и диаграмма выглядит сломанной (решение пользователя
+  // 29.11.2026: категории с нулём не прячем, и диаграмма не должна ломаться).
   const grid: string[] = [];
+  const polygon = total >= 3;
   for (let k = 1; k <= rings; k++) {
     const r = (radius * k) / rings;
-    const path = axes
-      .map((_, index) => radarPoint(r, index, total))
-      .map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`)
-      .join(" ");
-    grid.push(`<polygon class="chart-radar-ring" points="${path}"/>`);
+    if (polygon) {
+      const path = axes
+        .map((_, index) => radarPoint(r, index, total))
+        .map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`)
+        .join(" ");
+      grid.push(`<polygon class="chart-radar-ring" points="${path}"/>`);
+    } else {
+      grid.push(`<circle class="chart-radar-ring" cx="${CENTER}" cy="${CENTER}" r="${r.toFixed(2)}"/>`);
+    }
   }
   for (let index = 0; index < total; index++) {
     const [x, y] = radarPoint(radius, index, total);
@@ -232,15 +256,22 @@ export function radarSvg(options: RadarOptions): string {
     );
   }
 
-  // Профиль: ломаная по значениям осей.
+  // Профиль: ломаная по значениям осей. При одной-двух осях многоугольник
+  // вырождается, поэтому профиль — отрезок.
   const profile = points
     .map((p) => `${p.point[0].toFixed(2)},${p.point[1].toFixed(2)}`)
     .join(" ");
-  const shape = `<polygon class="chart-radar-profile" points="${profile}"/>`;
+  const shape = polygon
+    ? `<polygon class="chart-radar-profile" points="${profile}"/>`
+    : total === 2
+    ? `<polyline class="chart-radar-profile" points="${profile}"/>`
+    : `<line class="chart-radar-profile" x1="${CENTER}" y1="${CENTER}" x2="${
+      points[0].point[0].toFixed(2)
+    }" y2="${points[0].point[1].toFixed(2)}"/>`;
 
   // Точки осей и подписи у вершин лепестков.
   const marks: string[] = [];
-  for (const { axis, index, point } of points) {
+  for (const { axis, index, point, share } of points) {
     const color = axis.color ? ` style="--chart-color:${axis.color}"` : "";
     const data = ` data-chart-key="${e(axis.key)}"`;
     const title = `<title>${e(axis.title)}</title>`;
@@ -257,7 +288,7 @@ export function radarSvg(options: RadarOptions): string {
     if (!options.vertexLabels) continue;
     const text = axis.label ?? "";
     if (!text) continue;
-    const spot = radarLabelSpot(point, radarRay(index, total));
+    const spot = radarLabelSpot(point, radarRay(index, total), share);
     marks.push(
       `<g class="chart-radar-label"${color}${data} aria-hidden="true">` +
       `<text x="${spot.x.toFixed(2)}" y="${spot.y.toFixed(2)}" text-anchor="${spot.anchor}" ` +

@@ -694,6 +694,24 @@ Deno.test("radar is scaled to the leader: the biggest petal reaches the outer ri
   if (Math.abs(shareLeader - 25.5) > 0.2) throw Error(`доля лидера ${shareLeader}`);
 });
 
+Deno.test("traits keep every layer of the registry, the empty ones included", () => {
+  const set = diagramSet();
+  const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3667);
+  // Пять физических слоёв — всегда, «Прочие» — если в них что-то есть.
+  // Пустой слой — тоже категория оси: прятать его нельзя (решение
+  // пользователя 29.11.2026), иначе радар сходится к одной оси и ломается.
+  for (const key of ["tectonics", "volume", "light", "material", "sign", "other"]) {
+    if (!html.includes(`data-chart-key="layer-${key}"`)) throw Error(`нет слоя ${key}`);
+  }
+  // У пустых слоёв ноль виден в списке слоёв.
+  if (!html.includes('class="style-layer-count">0<')) throw Error("пустой слой без нуля");
+  // В радаре осей столько же, сколько слоёв.
+  const axes = (html.split('class="chart-radar-label"').length - 1);
+  const traits = (html.split('data-axis="morphological_trait"')[1] ?? "").split('class="chart-radar-label"').length - 1;
+  if (traits !== 6) throw Error(`осей признаков ${traits}`);
+  if (axes < traits) throw Error(`подписей всего ${axes}`);
+});
+
 Deno.test("row hint brings the witnesses of that row only, and the full view agrees", () => {
   const citation = (source_entity_id: number, phase: string, zone: string, quote: string) => ({
     source_entity_id, source_slug: "src", source_title: "Источник", phase, zone, quote,
