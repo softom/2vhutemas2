@@ -73,6 +73,41 @@ search.get("/", async (c: Context<AppEnv>) => {
   return c.json({ items: rows, mode, query_id: queryId });
 });
 
+// Expand from a published lexical hit using its stored vector; no external embedding call.
+search.get("/dossier-context", async (c) => {
+  const q = (c.req.query("q") ?? "").trim();
+  if (q.length < 2 || q.length > 500) throw new ApiError("validation_failed", "Нужен поисковый запрос до 500 знаков.");
+  const keywords = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [])]
+    .filter(word => !["with","from","that","this","через","этого","после"].includes(word))
+    .sort((a,b) => b.length-a.length).slice(0,8);
+  const items = await sql`
+    with terms as (
+      select app.search_tsquery(${q}) as exact,
+             websearch_to_tsquery('russian',${keywords.join(" OR ")}) as partial
+    ), seed as (
+      select c.embedding::text as vector from app.search_chunks c
+      join app.entities e on e.id=c.entity_id and e.published_revision_id=c.revision_id
+      cross join terms
+      where c.scope='published' and e.status='published' and c.embedding is not null
+        and (c.tsv @@ terms.exact or c.tsv @@ terms.partial)
+      order by (c.tsv @@ terms.exact) desc,ts_rank_cd(c.tsv,terms.partial) desc,c.id limit 1
+    )
+    select s.entity_id::text as id,s.snippet,s.matched,s.block_id,e.published_revision_id as revision_uid
+    from app.search(${q},(select vector from seed),false,null,null,null,5) s
+    join app.entities e on e.id=s.entity_id order by s.score desc,s.entity_id`;
+  const ids = items.map(row => String(row.id));
+  const links = ids.length ? await sql`
+    select l.id::text,l.from_entity_id::text,l.to_entity_id::text,l.role_id,r.title_ru as role_title,
+           a.title_ru as from_title,b.title_ru as to_title
+      from app.read_links(false) l
+      join app.read_entities(false) a on a.id=l.from_entity_id and a.is_published and a.status<>'archived'
+      join app.read_entities(false) b on b.id=l.to_entity_id and b.is_published and b.status<>'archived'
+      left join app.link_roles r on r.id=l.role_id
+     where l.from_entity_id=any(${ids}::bigint[]) or l.to_entity_id=any(${ids}::bigint[])
+     order by l.is_primary desc,l.id limit 16` : [];
+  return c.json({items,links});
+});
+
 search.get("/status", async (c: Context<AppEnv>) => {
   requirePermission(c.get("principal"), "edit");
   const [{ status }] = await sql<{ status: Record<string, unknown> }>`

@@ -45,6 +45,7 @@ interface Event {
     to_catalog: boolean;
     votes: { argument_uid: string; vote: Vote }[];
     evidence_snapshot: string[];
+    budget_kopecks: number;
   };
 }
 interface Row {
@@ -75,6 +76,7 @@ function Card(
   const [reason, why] = useState(last?.data.reason ?? ""),
     [when, revisit] = useState(last?.data.revisit_when ?? "");
   const [catalog, send] = useState(last?.data.to_catalog ?? false);
+  const [budget, setBudget] = useState(last?.data.budget_kopecks ?? 0);
   const [votes, vote] = useState<Record<string, Vote>>(
     Object.fromEntries(
       (last?.inputs[0].version === story.version ? last.data.votes : []).map(
@@ -113,6 +115,7 @@ function Card(
           fail("");
           try {
             const decision = {
+              budget_kopecks: action === "dossier" ? budget : 0,
               version: story.version,
               previous: row.history.length,
               action,
@@ -186,6 +189,7 @@ function Card(
             onChange={(e) => why(e.target.value)}
           />
         </label>
+        {action === "dossier" && <label>Лимит добора, коп. <input type="number" min="0" step="1" value={budget} onChange={e => setBudget(Number(e.target.value))}/></label>}
         {action === "watch" && (
           <label>
             Когда пересмотреть{" "}

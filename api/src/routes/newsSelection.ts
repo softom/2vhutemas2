@@ -76,6 +76,22 @@ selection.use("*", async (c, next) => {
   permit(c.get("principal"), "edit");
   await next();
 });
+selection.get("/dossier/:operation", async c => {
+  const op = c.req.param("operation");
+  if (!uuid.test(op)) throw new ApiError("validation_failed","Некорректный UID решения.");
+  const dir = root + "/state/dossiers/" + op;
+  const versions: number[] = [];
+  try {
+    for await (const entry of Deno.readDir(dir)) {
+      if (entry.isFile && /^[1-9]\d*\.json$/.test(entry.name)) versions.push(Number(entry.name.split(".")[0]));
+    }
+  } catch (e) { if (!(e instanceof Deno.errors.NotFound)) throw e; }
+  const v = c.req.query("version");
+  const version = v === undefined ? Math.max(...versions) : Number(v);
+  if (!versions.includes(version)) throw new ApiError("not_found","Версия Досье пока недоступна.");
+  c.header("Cache-Control","private, no-store");
+  return c.json(await read(dir + "/" + version + ".json", null));
+});
 export async function selectionCardsHtml() {
   const state = await read<State | null>(stage + "/stage2.json", null);
   const escape = (s: string) =>
@@ -193,7 +209,9 @@ selection.post("/:id", async (c) => {
     votes: b.votes.map((v: Vote) => ({ argument_uid: v.argument_uid, vote: v.vote })),
     to_catalog: b.to_catalog,
   };
-  const request = JSON.stringify([actor, b.version, b.previous, data]);
+  const budget = b.budget_kopecks ?? 0;
+  if (!Number.isSafeInteger(budget) || budget < 0 || (data.action !== "dossier" && budget !== 0)) throw invalid();
+  const request = JSON.stringify(budget ? [actor, b.version, b.previous, data, budget] : [actor, b.version, b.previous, data]);
   await Deno.mkdir(memory, { recursive: true });
   using lock = await Deno.open(memory + "/" + id + ".lock", {
     read: true,
@@ -237,7 +255,7 @@ selection.post("/:id", async (c) => {
           [story.data.summary, ...sources.flatMap((s) => [s.title, ...s.urls])].filter(Boolean),
         ),
       ],
-      budget_kopecks: 0,
+      budget_kopecks: budget,
     },
   };
   const tmp = await Deno.makeTempFile({ dir: memory });

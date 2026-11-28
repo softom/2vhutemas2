@@ -1,0 +1,352 @@
+"""Шаг 5. Неизменяемые версии Досье по явно выбранной версии истории."""
+
+import json
+import os
+import re
+import tempfile
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import UUID
+
+import httpx
+from . import dossier_sources as providers, pilot
+from .fetch import Fetcher, FetchError
+from .signals import uid, ref
+
+QUESTIONS = {
+    pilot.ARCH: "Какая стадия объекта подтверждена бюро и с каким предыдущим проектом её сравнить?",
+    pilot.SOFT: "Какие функции доступны в выпущенной версии и подтверждены changelog, лицензией и проверкой совместимости?",
+    pilot.SCI: "Какие метод, выборка, измерения и ограничения следуют из доступной версии работы?",
+    "88581555-2a26-5a0a-8183-637999ccf6f0": "Какая редакция положения подтверждает сроки, взнос и допуск студентов?",
+    "d1a1387c-1daf-54d8-8086-0352820ebc6e": "Какие результаты модели воспроизведены независимо и при каких затратах?",
+    "20f97606-107c-55d7-ac71-5e14efa9dc7f": "Что изменилось относительно предыдущей опубликованной версии записи?",
+}
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+def save(path, obj):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf8") as f:
+        tmp = Path(f.name)
+        try:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            f.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        for attempt in range(7):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) != 32 or attempt == 6:
+                    raise
+                time.sleep(0.05 * 2**attempt)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@contextmanager
+def lock(path):
+    with path.open("a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def map_claims(rows):
+    evidence, claims, edges = {}, {}, []
+    numeric = {}
+    polarity = {}
+    for row in rows:
+        url, loc, text = row["url"], row["locator"], row["text"]
+        eid = uid("dossier-evidence", url, loc, text)
+        evidence[eid] = dict(uid=eid, url=url, locator=loc, role=row["role"], access=row["access"])
+        if not text or row["access"] == "unavailable":
+            continue
+        for statement in re.split(r"(?<=[.!?])\s+(?=[А-ЯA-ZЁ])", text)[:4]:
+            normalized = " ".join(statement.casefold().split()).rstrip(".!?")
+            key = uid("claim", normalized)
+            claim = claims.setdefault(key, dict(uid=key, text=statement, evidence_uids=[]))
+            if eid in claim["evidence_uids"]:
+                continue
+            stance = row["role"]
+            if any(evidence[src]["url"] != url for src in claim["evidence_uids"]) and stance not in (
+                "reprint",
+                "primary",
+            ):
+                stance = "supports"
+            claim["evidence_uids"].append(eid)
+            edges.append(dict(claim_uid=key, evidence_uid=eid, role=stance))
+            positive, negations = re.subn(r"\b(?:не|not)\s+", "", normalized)
+            if negations <= 1:
+                for other, source, other_url, negative in polarity.get(positive, []):
+                    if negative != bool(negations) and other_url != url:
+                        edges.extend(
+                            [
+                                dict(claim_uid=key, evidence_uid=source, role="disputes"),
+                                dict(claim_uid=other, evidence_uid=eid, role="disputes"),
+                            ]
+                        )
+                polarity.setdefault(positive, []).append((key, eid, url, bool(negations)))
+            # Same predicate and unit, different value: flag both readings for review.
+            pattern, n = re.subn(
+                r"(?<!\w)\d+(?:[.,]\d+)?(?=\s*(?:%|м²|метр|миллион|этаж|million|metre|meter|storey))",
+                "{value}",
+                normalized,
+            )
+            if n == 1:
+                for other, source, other_url in numeric.get(pattern, []):
+                    if other != key and other_url != url:
+                        edges.extend(
+                            [
+                                dict(claim_uid=key, evidence_uid=source, role="disputes"),
+                                dict(claim_uid=other, evidence_uid=eid, role="disputes"),
+                            ]
+                        )
+                numeric.setdefault(pattern, []).append((key, eid, url))
+    for edge in edges:
+        refs = claims[edge["claim_uid"]]["evidence_uids"]
+        if edge["evidence_uid"] not in refs:
+            refs.append(edge["evidence_uid"])
+    return list(evidence.values()), list(claims.values()), edges
+
+
+def build(root, entry, actor, version, folder, fetcher):
+    event, story = entry["event"], entry["story"]
+    title = story["data"]["summary"]
+    category = story["data"]["category_uid"]
+    rows, gaps, dois = [], [], set()
+    cited_urls = []
+    archive_ids = set()
+    state_path = root / ".state/stage2/stage2.json"
+    state = read(state_path) if state_path.exists() else {}
+    signals = state.get("signals", {})
+    urls = [s for s in event["data"]["evidence_snapshot"] if s.startswith(("http://", "https://"))]
+    for sr in story["inputs"]:
+        signal = next((s for s in signals.get(sr["uid"], []) if s["version"] == sr["version"]), None)
+        if not signal:
+            gaps.append("Версия сигнала недоступна: " + sr["uid"])
+            continue
+        if signal["data"].get("doi"):
+            dois.add(signal["data"]["doi"])
+        for src in signal["inputs"]:
+            path = (
+                root / ".state/findings" / str(UUID(src["uid"])) / str(int(src["version"])) / "finding.json"
+            )
+            if path.exists():
+                d = read(path)["data"]
+                cited_urls.extend(d.get("urls", []))
+                rows.append(
+                    providers.fragment(
+                        d["url"],
+                        f"Находка {src['uid']} v{src['version']}",
+                        d["text"],
+                        signal["data"]["source_role"],
+                        d["access"],
+                    )
+                )
+            else:
+                gaps.append(f"Текст Находки {src['uid']} v{src['version']} отсутствует.")
+    for url in urls:
+        if not any(r["url"] == url for r in rows):
+            rows.append(providers.fragment(url, "Ссылка в решении редактора", "", "unknown", "unavailable"))
+    if category != pilot.SCI and not any(r["role"] == "primary" and r["text"] for r in rows):
+        for sr in story["inputs"]:
+            source = state.get("evidence", {}).get(sr["uid"], {})
+            primary = next((u for u in source.get("urls", []) if u in urls), None)
+            if source.get("role") == "primary" and primary:
+                try:
+                    page = providers.primary_page(primary, fetcher)
+                    if page:
+                        rows.append(page)
+                        break
+                except (FetchError, ValueError):
+                    gaps.append("Официальная страница недоступна: " + primary)
+    archive = {"items": [], "links": []}
+    try:
+        archive = providers.archive(title)
+        for hit in archive["items"]:
+            key = int(hit["id"])
+            archive_ids.add(key)
+            loc = f"Архив Вх² · редакция {hit['revision_uid']} · блок {hit.get('block_id') or 'карточка'}"
+            rows.append(
+                providers.fragment(
+                    f"https://2vhutemas.ru/entities/{key}",
+                    loc,
+                    hit["snippet"].replace("\ue000", "").replace("\ue001", ""),
+                )
+            )
+        for link in archive["links"]:
+            a, b = int(link["from_entity_id"]), int(link["to_entity_id"])
+            archive_ids.update((a, b))
+            rows.append(
+                providers.fragment(
+                    f"https://2vhutemas.ru/entities/{a}",
+                    "Связь Вх² " + str(link["id"]),
+                    f"{link['from_title']} — {link['role_title'] or 'связь'} — {link['to_title']}",
+                )
+            )
+    except (httpx.HTTPError, ValueError) as e:
+        gaps.append("Архив Вх² недоступен: " + type(e).__name__)
+    if not archive_ids:
+        gaps.append("Связанные записи Вх² не установлены.")
+    pubs = providers.external(root, story["uid"], urls)
+    if category != pilot.SCI:
+        linked = [u for u in cited_urls if u not in urls and u not in {p["url"] for p in pubs}]
+        pubs.extend(providers.verified_circle(title, linked[:5], fetcher))
+    tariff = int(os.getenv("NEWS_YANDEX_QUERY_KOPECKS") or 0)
+    ledger = folder / "yandex.json"
+    sonar_path = folder / "sonar.json"
+    sonar_charge = read(sonar_path) if sonar_path.exists() else {}
+    budget = event["data"]["budget_kopecks"]
+    if (
+        not ledger.exists()
+        and 0 < tariff <= budget - sonar_charge.get("kopecks", 0)
+        and all(os.getenv(k) for k in ("YANDEX_API_KEY", "YANDEX_FOLDER_ID"))
+    ):
+        # A timeout after dispatch can be billable. Keep the reservation across retries.
+        save(ledger, {"kopecks": tariff, "status": "unconfirmed"})
+        try:
+            found = providers.yandex(title)
+            save(ledger, {"kopecks": tariff, "status": "received", "urls": found})
+        except (httpx.HTTPError, ValueError, SyntaxError) as e:
+            gaps.append("Яндекс не вернул выдачу: " + type(e).__name__)
+    charge = read(ledger) if ledger.exists() else {}
+    if charge.get("status") == "received":
+        pubs.extend(providers.verified_circle(title, charge["urls"], fetcher))
+    elif charge:
+        gaps.append("Расход Яндекса зарезервирован; сверить ответ и списание перед повтором.")
+    else:
+        gaps.append("Яндекс не запрошен: проверьте бюджет, тариф и параметры доступа.")
+    ceiling = int(os.getenv("NEWS_SONAR_MAX_KOPECKS") or 0)
+    if not sonar_charge and 0 < ceiling <= budget - charge.get("kopecks", 0):
+        from .pipeline import load_config
+
+        cfg = load_config()
+        if os.getenv(cfg.get("news.llm.api_key_env") or "POLZA_API_KEY"):
+            sonar_charge = {"kopecks": ceiling, "status": "unconfirmed"}
+            save(sonar_path, sonar_charge)
+            try:
+                found, actual = providers.sonar(title, story["uid"], cfg)
+                sonar_charge = {
+                    "kopecks": ceiling if actual is None else actual,
+                    "urls": found,
+                    "status": "reserved" if actual is None else "received",
+                }
+                save(sonar_path, sonar_charge)
+            except (httpx.HTTPError, ValueError):
+                pass
+    if sonar_charge:
+        pubs.extend(providers.verified_circle(title, sonar_charge.get("urls", []), fetcher))
+        if sonar_charge["status"] != "received":
+            gaps.append("Для Sonar требуется сверка фактической стоимости с резервом.")
+    spent = charge.get("kopecks", 0) + sonar_charge.get("kopecks", 0)
+    if spent > budget:
+        gaps.append("Списание превысило настроенный верхний тариф. Требуется сверка тарифа.")
+    for p in pubs:
+        rows.append(
+            providers.fragment(
+                p["url"],
+                "Резонанс · проверенная страница · " + (p.get("title") or p["url"]),
+                p.get("excerpt") or p.get("title") or "",
+            )
+        )
+    if not pubs:
+        gaps.append("Независимые публикации внешнего круга не подтверждены.")
+    if category == pilot.SCI:
+        if not dois:
+            gaps.append("DOI не установлен; требуется библиографическая сверка.")
+        for doi in sorted(dois):
+            try:
+                rows.extend(providers.scientific(doi, fetcher, gaps))
+            except (FetchError, ValueError, OSError) as e:
+                gaps.append("OpenAlex недоступен: " + type(e).__name__)
+    evidence, claims, edges = map_claims(rows)
+    if not any(r["role"] == "primary" and r["access"] != "unavailable" for r in rows):
+        gaps.append("Первичный документ не прочитан.")
+    questions = [QUESTIONS[category]]
+    if any(e["role"] == "disputes" for e in edges):
+        questions.append("Какая версия, дата или методика объясняет расхождение отмеченных фрагментов?")
+    record = dict(
+        schema_version=1,
+        step=5,
+        uid=uid("dossier", event["operation_uid"]),
+        version=version,
+        inputs=[ref(event)],
+        actor_uid=actor,
+        at=datetime.now(timezone.utc).isoformat(),
+        operation_uid=uid("build", event["operation_uid"], version),
+        data=dict(
+            archive_uids=sorted(archive_ids),
+            evidence=evidence,
+            claims=claims,
+            gaps=list(dict.fromkeys(gaps)),
+            questions=questions,
+            spent_kopecks=spent,
+        ),
+    )
+    return dict(
+        record=record,
+        claim_map=edges,
+        archive=archive,
+        fragments=rows,
+        costs={"yandex": charge, "sonar": sonar_charge},
+    )
+
+
+def run(root, actor, story_uid=None, refresh=False):
+    actor = str(UUID(actor))
+    if refresh and not story_uid:
+        raise ValueError("Для повторного добора укажите UID истории")
+    inbox = root / "inbox/selection-memory"
+    paths = [inbox / (str(UUID(story_uid)) + ".json")] if story_uid else sorted(inbox.glob("*.json"))
+    completed, failures = [], []
+    for path in paths:
+        try:
+            result = build_selected(root, path, actor, refresh)
+            if result:
+                completed.append(result)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            failures.append(f"{path.stem}: {type(exc).__name__}")
+    if failures:
+        raise RuntimeError("Не собраны Досье: " + ", ".join(failures))
+    return completed
+
+
+def build_selected(root, path, actor, refresh):
+    entry = read(path)[-1]
+    event = entry["event"]
+    if event["data"]["action"] != "dossier":
+        return None
+    folder = root / ".state/dossiers" / str(UUID(event["operation_uid"]))
+    folder.mkdir(parents=True, exist_ok=True)
+    with lock(folder / "build.lock"):
+        if read(path)[-1]["event"]["operation_uid"] != event["operation_uid"]:
+            return None
+        versions = [int(p.stem) for p in folder.glob("*.json") if p.stem.isdecimal()]
+        if versions and not refresh:
+            return None
+        fetcher = Fetcher()
+        try:
+            fetcher.client.event_hooks["request"].append(providers.public_request)
+            version = max(versions, default=0) + 1
+            result = build(root, entry, actor, version, folder, fetcher)
+            save(folder / f"{version}.json", result)
+            return ref(result["record"])
+        finally:
+            fetcher.close()

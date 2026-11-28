@@ -164,6 +164,13 @@ def prepare_command(args) -> int:
     beat("публикатор: черновики и слоты")
     only = set(args.publish_now) if args.publish_now and args.publish_now != ["all"] else None
     publish.run(ROOT, log, now_all=args.publish_now is not None, only=only, llm=llm)
+    if args.actor_uid:
+        from robot import dossier
+        try:
+            for output in dossier.run(ROOT, args.actor_uid):
+                log("info", "dossier", "Досье собрано", **output)
+        except Exception as e:
+            log("error", "dossier", "Ошибка сборки Досье", error=type(e).__name__)
     beat("ждёт следующей минуты")
     return 0
 
@@ -257,6 +264,8 @@ def main() -> int:
     ap.add_argument("--science-select", action="store_true", help="Оценить новые научные материалы при --signals")
     ap.add_argument("--signals", action="store_true", help="Шаги 2–3 по последним версиям Находок")
     ap.add_argument("--stage2-dir", type=Path, default=ROOT / ".state" / "stage2")
+    ap.add_argument("--dossiers", action="store_true", help="Собрать Досье по решениям редактора")
+    ap.add_argument("--refresh-dossier", action="store_true", help="Повторный добор для --dossiers --story-uid")
     ap.add_argument("--legacy-state", type=Path, default=ROOT / ".state")
     ap.add_argument("--published-snapshot", type=Path, help="Копия каталога опубликованных новостей (JSON)")
     ap.add_argument("--story-list", action="store_true", help="UID, версии и состав активных историй")
@@ -268,6 +277,12 @@ def main() -> int:
     ap.add_argument("--other-version", type=int)
     ap.add_argument("--operation-uid")
     args = ap.parse_args()
+    if args.dossiers:
+        from robot import dossier
+        if not args.actor_uid:
+            ap.error("Требуется UID исполнителя")
+        print(dossier.run(ROOT, args.actor_uid, args.story_uid, args.refresh_dossier))
+        return 0
     if args.story_list:
         import json
         from robot import corpora
