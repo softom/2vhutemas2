@@ -84,5 +84,6 @@ export function combinedStyleCoverage(
   for (const p of proposals) {
     if (p.source_id) evidence.push({ ...p, source_id: root("corpus:" + p.source_id) });
   }
-  return axisCoverage(evidence.map(p=>({...p,weight:weights.get(p.source_id) ?? sourceWeight({})})), task);
+  const coverage = axisCoverage(evidence.map(p=>({...p,weight:weights.get(p.source_id) ?? sourceWeight({})})), task);
+  return {...coverage, source_weights:Object.fromEntries(sources.filter(row=>row.source_uid).map(row=>[row.source_uid,weights.get(root("corpus:"+row.source_uid))]))};
 }
