@@ -34,6 +34,55 @@ function hintUrl(base: string, trigger: HTMLElement): string {
   return `${base}?${params.toString()}`;
 }
 
+/**
+ * Подсветка пары «сектор ↔ легенда» (прогрессивное улучшение): наведение
+ * или фокус на пункте легенды подсвечивает сектор кольца и наоборот.
+ *
+ * Без JavaScript диаграммы остаются полноценными — подсветка только
+ * украшение. Ключ пары один и тот же у сектора и у пункта легенды
+ * (`data-chart-key`), поэтому легенда может состоять из нескольких пунктов
+ * на один сектор — как слои здания в кольце признаков.
+ */
+function mountCharts(widget: HTMLElement) {
+  const items = [...widget.querySelectorAll<HTMLElement>("[data-chart-key]")];
+  if (!items.length) return;
+  const rings = [...widget.querySelectorAll<HTMLElement>(".chart-ring")];
+  const byKey = new Map<string, HTMLElement[]>();
+  for (const item of items) {
+    const key = item.dataset.chartKey ?? "";
+    if (!key) continue;
+    const list = byKey.get(key) ?? [];
+    list.push(item);
+    byKey.set(key, list);
+  }
+  let active = "";
+  const apply = (key: string) => {
+    if (key === active) return;
+    active = key;
+    for (const [name, list] of byKey) {
+      const on = name === key;
+      for (const item of list) item.classList.toggle("is-active", on);
+    }
+    for (const ring of rings) {
+      const owns = Boolean(key) &&
+        ring.querySelector(`[data-chart-key="${CSS.escape(key)}"]`) !== null;
+      ring.classList.toggle("has-active", owns);
+    }
+  };
+  for (const item of items) {
+    const key = item.dataset.chartKey ?? "";
+    if (!key) continue;
+    item.addEventListener("mouseenter", () => apply(key));
+    item.addEventListener("mouseleave", () => apply(""));
+    item.addEventListener("focusin", () => apply(key));
+    item.addEventListener("focusout", () => apply(""));
+    item.addEventListener("touchstart", () => {
+      apply(key);
+      window.setTimeout(() => apply(""), 1600);
+    }, { passive: true });
+  }
+}
+
 /** Один экземпляр виджета: свои вкладки, своя кнопка и свои подсказки. */
 function mountInstance(widget: HTMLElement) {
   const uid = widget.dataset.styleUid ?? "";
@@ -76,6 +125,9 @@ function mountInstance(widget: HTMLElement) {
       }
     });
   });
+
+  // Подсветка пары «сектор ↔ легенда» — по наведению, фокусу или касанию.
+  mountCharts(widget);
 
   // Подсказка строки — по требованию (Р22): свидетельства приходят по адресу
   // строки. Триггер — интерактивный элемент строки (процент поддержки или

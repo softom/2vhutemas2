@@ -2,6 +2,8 @@ import { entityPath, escapeHtml as e } from "./site.ts";
 import { AXES } from "./classificationValidation.ts";
 import { conceptIconSvg } from "./conceptIcons.ts";
 import type { ConceptAxis } from "./conceptIcons.ts";
+import { donutSvg, type ChartSegment } from "./widgetCharts.ts";
+import { OTHER_TRAITS_LAYER, TRAIT_LAYERS, traitLayerOf, type TraitLayer } from "./traitLayers.ts";
 import type { PublicRelationSet } from "./publicRelationSets.ts";
 import type { PublicCard } from "./publicCard.ts";
 
@@ -11,8 +13,13 @@ type Citation = Relation["citations"][number];
 /** Оси классификации — по ним выбирается запасной знак (Р2.6). */
 const AXIS_ORDER = ["art_epochs", "art_styles", "form_method", "morphological_trait"] as const;
 
-/** Ось, где вместо числа — пиктограмма и мягкая заливка (Р2.4). */
-const AXIS_FILL_ONLY: ConceptAxis = "morphological_trait";
+/** Короткие подписи осей для двухъярусной сводки — полные живут в профиле. */
+const AXIS_SHORT: Record<ConceptAxis, string> = {
+  art_epochs: "Эпоха",
+  art_styles: "Направление",
+  form_method: "Метод формообразования",
+  morphological_trait: "Морфологический признак",
+};
 
 /**
  * Ось связи: код типа понятия, если это одна из четырёх осей
@@ -35,10 +42,18 @@ function conceptColor(color: string | null | undefined): string {
  * (Р2.6, Р11, Р12). Знак несут ссылка или строка понятия; цвет приходит из
  * данных и живёт переменной `--concept-color` (Р25), сам знак окрашивается
  * через `currentColor`, поэтому гость без JavaScript его видит.
+ *
+ * `tint = false` — знак без своего цвета: он наследует цвет от родителя.
+ * Так кольцо признаков красит знаки по цвету слоя здания.
  */
-function conceptMark(link: Relation, axis: ConceptAxis | null, size = 16): string {
+function conceptMark(
+  link: Relation,
+  axis: ConceptAxis | null,
+  size = 16,
+  tint = true,
+): string {
   if (!axis) return "";
-  const color = conceptColor(link.concept_color);
+  const color = tint ? conceptColor(link.concept_color) : "";
   const style = color ? ` style="--concept-color:${color}"` : "";
   return `<span class="style-concept"${style}>${
     conceptIconSvg(link.concept_icon, axis, { size })
@@ -99,38 +114,245 @@ function axisSummaries(links: Relation[]): Map<ConceptAxis, AxisSummary> {
   return axes;
 }
 
-/** Чип понятия: знак, название, доля по оси; оспаривание — знаком, не цветом. */
-function chipHtml(concept: AxisConcept, total: number, axis: ConceptAxis): string {
-  const supported = concept.sources.size > 0;
-  const share = supported && total > 0 ? (100 * concept.sources.size / total) : 0;
-  const shareText = share.toLocaleString("ru", { maximumFractionDigits: 1 });
-  const color = conceptColor(concept.link.concept_color);
-  const variables = [color ? `--concept-color:${color}` : "", axis === AXIS_FILL_ONLY && supported ? `--fill:${shareText}%` : ""]
-    .filter(Boolean)
-    .join("; ");
-  const style = variables ? ` style="${variables}"` : "";
-  const share_markup = supported && axis !== AXIS_FILL_ONLY
-    ? `<span class="style-chip-share">${shareText}%</span>`
-    : "";
-  const objection = concept.objections.size > 0
-    ? `<span class="style-chip-mark" role="img" aria-label="Оспаривается: ${
-      concept.objections.size
-    } ист."></span>`
-    : "";
-  return `<li class="style-chip"${style}${
-    concept.objections.size ? ' data-objected="true"' : ""
-  }><a class="style-chip-link" href="${e(entityPath(concept.link.other_slug))}">${
-    conceptMark(concept.link, axis)
-  }<span class="style-chip-name">${e(concept.link.other_title)}</span></a>${
-    share_markup
-  }${objection}</li>`;
+/** Понятия оси, отсортированные по убыванию голосов. */
+function ranked(summary: AxisSummary): AxisConcept[] {
+  return [...summary.concepts.values()].sort((a, b) =>
+    b.sources.size - a.sources.size ||
+    a.link.other_title.localeCompare(b.link.other_title, "ru")
+  );
+}
+
+/** Доля понятия на оси в процентах — по уникальным источникам (Р2.2). */
+function shareText(count: number, total: number): string {
+  if (!(total > 0) || !(count > 0)) return "0";
+  return (100 * count / total).toLocaleString("ru", { maximumFractionDigits: 1 });
+}
+
+/** Русское окончание: 1 признак, 2 признака, 5 признаков. */
+function plural(count: number, one: string, few: string, many: string): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod100 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+/** Ключ пары «сектор ↔ легенда» для понятия. */
+function conceptKey(concept: AxisConcept): string {
+  return `concept-${concept.link.other_id}`;
 }
 
 /**
- * Компактная сводка (режим 1, Р2): чипы по заполненным осям, итоговые
- * счётчики. Не растягивает страницу — чипы переносятся (Р2.8).
+ * Маркер оспаривания: штриховка, а не цвет понятия (Р2.5). Цвет сектора
+ * сохраняется — оспаривание видно по наклонной штриховке поверх.
  */
-function compactSummary(links: Relation[]): string {
+function objectionMark(concept: AxisConcept): string {
+  if (!concept.objections.size) return "";
+  return `<span class="style-objection-mark" role="img" aria-label="Оспаривается: ${
+    concept.objections.size
+  } ист."></span>`;
+}
+
+/** Плашка понятия: знак, название, доля. Прямоугольная, со скруглением Вх². */
+function plateHtml(concept: AxisConcept, total: number, axis: ConceptAxis): string {
+  const color = conceptColor(concept.link.concept_color);
+  const style = color ? ` style="--concept-color:${color}"` : "";
+  const supported = concept.sources.size > 0;
+  const share_markup = supported
+    ? `<span class="style-plate-share">${shareText(concept.sources.size, total)}%</span>`
+    : "";
+  return `<span class="style-plate"${style}${
+    concept.objections.size ? ' data-objected="true"' : ""
+  }>${conceptMark(concept.link, axis)}<a class="style-plate-link" href="${
+    e(entityPath(concept.link.other_slug))
+  }" title="${e(concept.link.other_title)}">${e(concept.link.other_title)}</a>${
+    share_markup
+  }${objectionMark(concept)}</span>`;
+}
+
+/** Пункт легенды кольца: знак, ссылка, доля. */
+function legendHtml(concept: AxisConcept, total: number, axis: ConceptAxis): string {
+  const color = conceptColor(concept.link.concept_color);
+  const style = color ? ` style="--concept-color:${color}"` : "";
+  const supported = concept.sources.size > 0;
+  return `<li class="style-legend-item" data-chart-key="${
+    e(conceptKey(concept))
+  }"${style}>${conceptMark(concept.link, axis, 14)}<a class="style-legend-link" href="${
+    e(entityPath(concept.link.other_slug))
+  }" title="${e(concept.link.other_title)}">${e(concept.link.other_title)}</a>${
+    supported ? `<span class="style-legend-share">${shareText(concept.sources.size, total)}%</span>` : ""
+  }${objectionMark(concept)}</li>`;
+}
+
+/**
+ * Понятия без положительной поддержки: в кольцо положительных они не попадают
+ * и выходят отдельной штрихованной строкой под легендой оси (Р2.5).
+ */
+function objectionRows(concepts: AxisConcept[], axis: ConceptAxis): string {
+  const rows = concepts.filter((c) => c.sources.size === 0 && c.objections.size > 0);
+  if (!rows.length) return "";
+  return `<ul class="style-objections">${
+    rows.map((c) =>
+      `<li class="style-objection-row" data-chart-key="${e(conceptKey(c))}">${
+        conceptMark(c.link, axis, 14)
+      }<a class="style-legend-link" href="${
+        e(entityPath(c.link.other_slug))
+      }" title="${e(c.link.other_title)}">${e(c.link.other_title)}</a><span class="style-objection-count">Оспаривается: ${
+        c.objections.size
+      } ист.</span></li>`
+    ).join("")
+  }</ul>`;
+}
+
+/** Секторы кольца понятий: честная доля по уникальным источникам оси. */
+function conceptSegments(concepts: AxisConcept[], total: number): ChartSegment[] {
+  return concepts.filter((c) => c.sources.size > 0).map((c) => ({
+    key: conceptKey(c),
+    value: c.sources.size,
+    title: `${c.link.other_title} — ${shareText(c.sources.size, total)}% · ${c.sources.size} ист.`,
+    color: conceptColor(c.link.concept_color),
+    objected: c.objections.size > 0,
+    conceptId: c.link.other_id,
+  }));
+}
+
+/**
+ * Ярус 1 — направление: плашка при одном понятии, мини-кольцо с легендой при
+ * двух и более. Кольцо маленькое: ярус держит дискретные оси, детали — внизу.
+ */
+function stylesRow(concepts: AxisConcept[], total: number, prefix: string): string {
+  const supported = concepts.filter((c) => c.sources.size > 0);
+  let body: string;
+  if (supported.length >= 2) {
+    const leader = supported[0];
+    const ring = donutSvg({
+      prefix,
+      key: "styles",
+      segments: conceptSegments(supported, total),
+      thickness: 20,
+      gap: 3,
+      centerText: `${shareText(leader.sources.size, total)}%`,
+      label: `Направление и школа: ${supported.length} понятий`,
+    });
+    const legend = `<ul class="style-legend style-legend-mini">${
+      supported.map((c) => legendHtml(c, total, "art_styles")).join("")
+    }</ul>`;
+    body = `<div class="style-mini">${ring}${legend}</div>`;
+  } else {
+    body = `<div class="style-plates">${
+      supported.map((c) => plateHtml(c, total, "art_styles")).join("")
+    }</div>`;
+  }
+  return `<section class="style-tier1-item" data-axis="art_styles"><h3 class="style-tier1-title">${
+    e(AXIS_SHORT.art_styles)
+  }</h3>${body}${objectionRows(concepts, "art_styles")}</section>`;
+}
+
+/**
+ * Ярус 2 — кольцо методов: доли честные, сумма 100%, цвет сектора — цвет
+ * понятия из данных (Р2.2, Р25).
+ */
+function methodsChart(concepts: AxisConcept[], total: number, prefix: string): string {
+  const supported = concepts.filter((c) => c.sources.size > 0);
+  const ring = donutSvg({
+    prefix,
+    key: "methods",
+    segments: conceptSegments(supported, total),
+    thickness: 17,
+    gap: 2.5,
+    centerText: `${supported.length} мет.`,
+    label: `Методы формообразования: ${supported.length} понятий`,
+  });
+  const legend = `<ul class="style-legend">${
+    supported.map((c) => legendHtml(c, total, "form_method")).join("")
+  }</ul>`;
+  return `<section class="style-chart" data-axis="form_method"><h3 class="style-chart-title">${
+    e(AXIS_SHORT.form_method)
+  }</h3><div class="style-chart-body">${ring}${legend}</div>${
+    objectionRows(concepts, "form_method")
+  }</section>`;
+}
+
+/** Микро-чип признака: знак и короткое название, цвет — цвет слоя. */
+function traitChip(concept: AxisConcept, layer: TraitLayer): string {
+  return `<li class="style-trait-chip" data-chart-key="layer-${e(layer.key)}" style="--concept-color:${
+    layer.color
+  }">${conceptMark(concept.link, "morphological_trait", 14, false)}<a class="style-trait-link" href="${
+    e(entityPath(concept.link.other_slug))
+  }" title="${e(concept.link.other_title)}">${e(concept.link.other_title)}</a>${
+    objectionMark(concept)
+  }</li>`;
+}
+
+/**
+ * Ярус 2 — кольцо признаков по пяти физическим слоям здания: доля сектора —
+ * число найденных признаков в слое. Девять тонких равных долек в круге
+ * нечитаемы, слои читаются сразу.
+ */
+function traitsChart(concepts: AxisConcept[], prefix: string): string {
+  const supported = concepts.filter((c) => c.sources.size > 0);
+  const groups = new Map<string, { layer: TraitLayer; concepts: AxisConcept[] }>();
+  for (const concept of supported) {
+    const layer = traitLayerOf(concept.link.other_id);
+    const group = groups.get(layer.key) ?? { layer, concepts: [] };
+    group.concepts.push(concept);
+    groups.set(layer.key, group);
+  }
+  const order = [...TRAIT_LAYERS, OTHER_TRAITS_LAYER].filter((layer) => groups.has(layer.key));
+  const segments: ChartSegment[] = order.map((layer) => {
+    const count = groups.get(layer.key)!.concepts.length;
+    return {
+      key: `layer-${layer.key}`,
+      value: count,
+      title: `${layer.fullTitle} — ${count} ${
+        plural(count, "признак", "признака", "признаков")
+      }`,
+      color: layer.color,
+    };
+  });
+  const ring = donutSvg({
+    prefix,
+    key: "traits",
+    segments,
+    thickness: 17,
+    gap: 2.5,
+    centerText: `${supported.length} призм.`,
+    label: `Морфологические признаки: ${supported.length} признаков в ${
+      order.length
+    } слоях`,
+  });
+  const layers = `<ul class="style-layers">${
+    order.map((layer) => {
+      const count = groups.get(layer.key)!.concepts.length;
+      return `<li class="style-layer-item" data-chart-key="layer-${e(layer.key)}" style="--concept-color:${
+        layer.color
+      }"><span class="style-layer-dot"></span><span class="style-layer-name">${
+        e(layer.title)
+      }</span><span class="style-layer-count">${count}</span></li>`;
+    }).join("")
+  }</ul>`;
+  return `<section class="style-chart style-chart-traits" data-axis="morphological_trait"><h3 class="style-chart-title">${
+    e(AXIS_SHORT.morphological_trait)
+  }</h3>${layers}<div class="style-chart-body">${ring}<ul class="style-traits">${
+    order.flatMap((layer) => groups.get(layer.key)!.concepts.map((c) => traitChip(c, layer))).join("")
+  }</ul></div>${
+    objectionRows(concepts, "morphological_trait")
+  }</section>`;
+}
+
+/**
+ * Компактная сводка (режим 1, Р2) — двухъярусная графическая:
+ *
+ *  - ярус 1: эпоха плашками; направление — плашкой при одном понятии и
+ *    мини-кольцом с легендой при двух и более;
+ *  - ярус 2: кольцо методов (честные доли 100%) и кольцо признаков (по пяти
+ *    физическим слоям здания).
+ *
+ * Кольца — чистый серверный SVG (общий хелпер `widgetCharts.ts`): гость без
+ * JavaScript видит их целиком (Р-65, Р-69). Префикс экземпляра в идентифика-
+ * торах паттернов — два виджета на одной странице не конфликтуют (С3).
+ */
+function compactSummary(links: Relation[], prefix: string): string {
   const axes = axisSummaries(links);
   const sources = new Set<number>();
   let relations = 0;
@@ -139,26 +361,52 @@ function compactSummary(links: Relation[]): string {
     relations++;
     for (const q of link.citations) sources.add(q.source_entity_id);
   }
-  const blocks: string[] = [];
-  for (const axis of AXIS_ORDER) {
-    const summary = axes.get(axis)!;
-    const concepts = [...summary.concepts.values()].sort((a, b) =>
-      b.sources.size - a.sources.size ||
-      a.link.other_title.localeCompare(b.link.other_title, "ru")
-    );
-    if (!concepts.length) continue;
-    const chips = concepts.map((c) => chipHtml(c, summary.total, axis)).join("");
-    blocks.push(
-      `<section class="style-axis" title="${e(AXES[axis])}" data-axis="${axis}"><h3>${e(AXES[axis])}</h3><ul class="style-chips">${chips}</ul></section>`,
+  const tier1: string[] = [];
+  const tier2: string[] = [];
+  let axesFilled = 0;
+
+  const epochs = ranked(axes.get("art_epochs")!);
+  if (epochs.length) {
+    axesFilled++;
+    const total = axes.get("art_epochs")!.total;
+    tier1.push(
+      `<section class="style-tier1-item" data-axis="art_epochs"><h3 class="style-tier1-title">${
+        e(AXIS_SHORT.art_epochs)
+      }</h3><div class="style-plates">${
+        epochs.map((c) => plateHtml(c, total, "art_epochs")).join("")
+      }</div></section>`,
     );
   }
-  if (!blocks.length) return "";
+
+  const styles = ranked(axes.get("art_styles")!);
+  if (styles.length) {
+    axesFilled++;
+    tier1.push(stylesRow(styles, axes.get("art_styles")!.total, prefix));
+  }
+
+  const methods = ranked(axes.get("form_method")!);
+  if (methods.length) {
+    axesFilled++;
+    tier2.push(methodsChart(methods, axes.get("form_method")!.total, prefix));
+  }
+
+  const traits = ranked(axes.get("morphological_trait")!);
+  if (traits.length) {
+    axesFilled++;
+    tier2.push(traitsChart(traits, prefix));
+  }
+
+  if (!tier1.length && !tier2.length) return "";
   const foot = `<div class="style-summary-foot"><span class="style-counter">Источники: ${
     sources.size
   }</span><span class="style-counter">Связи: ${relations}</span><span class="style-counter">Оси: ${
-    blocks.length
+    axesFilled
   }</span><button type="button" class="style-research" data-style-research>Исследовать</button></div>`;
-  return `<div class="style-summary">${blocks.join("")}${foot}</div>`;
+  const tiers = [
+    tier1.length ? `<div class="style-tier1">${tier1.join("")}</div>` : "",
+    tier2.length ? `<div class="style-tier2">${tier2.join("")}</div>` : "",
+  ].join("");
+  return `<div class="style-summary">${tiers}${foot}</div>`;
 }
 
 export function styleAnalysis(card: Readonly<PublicCard>, design?: string | null): string {
@@ -486,7 +734,7 @@ export function styleAttributionWidgetHtml(
       sources: "",
     })
   }</fieldset></details>`;
-  return head + compactSummary(set.links) + profileBlock + "</details>";
+  return head + compactSummary(set.links, prefix) + profileBlock + "</details>";
 }
 
 /**

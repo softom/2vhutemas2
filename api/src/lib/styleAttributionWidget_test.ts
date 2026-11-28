@@ -258,7 +258,7 @@ Deno.test("concept icon shows in sources and similar objects", () => {
   if (!similar.includes("Модерн")) throw Error("потеряно название понятия");
 });
 
-Deno.test("compact summary shows one chip per concept with its share by unique sources", () => {
+Deno.test("compact summary shows a ring with the share of every concept by unique sources", () => {
   const citation = (source_entity_id: number, zone = "") => ({
     source_entity_id, source_slug: "s", source_title: "Источник", zone,
   });
@@ -271,7 +271,7 @@ Deno.test("compact summary shows one chip per concept with its share by unique s
   const set = {
     id: "s", code: "style_solutions", title: "Стили", fields: [], links: [
       first,
-      // То же понятие в другой зоне — один чип, голоса считаются по объединению.
+      // То же понятие в другой зоне — одна доля, голоса считаются по объединению.
       { ...first, id: 2, citations: [citation(2, "Башня"), citation(3)] },
       { ...first, id: 3, other_id: 8, other_title: "Архитектура", other_slug: "architecture",
         citations: [citation(4), citation(5)] },
@@ -279,21 +279,25 @@ Deno.test("compact summary shows one chip per concept with its share by unique s
   };
   const html = styleAnalysis({ relation_sets: [set] } as unknown as PublicCard);
   const summary = html.split('<div class="style-summary">')[1]?.split("</div></details>")[0] ?? "";
-  const chips = summary.match(/<li class="style-chip"/g) ?? [];
-  if (chips.length !== 2) throw Error(`чипов ${chips.length}, ожидалось 2`);
+  // Два понятия направления — мини-кольцо с легендой (ярус 1).
+  if (!summary.includes('class="chart-ring"')) throw Error("нет кольца");
+  if (!summary.includes('data-chart-key="concept-7"')) throw Error("нет сектора понятия");
+  if (!summary.includes('data-chart-key="concept-8"')) throw Error("нет второго сектора");
+  if (!summary.includes('data-concept-id="7"')) throw Error("нет uid понятия в секторе");
+  // Доли — по уникальным источникам оси: 3 из 5 и 2 из 5.
   if (!summary.includes("60%") || !summary.includes("40%")) throw Error("нет долей по уникальным источникам");
   if (!summary.includes("Источники: 5") || !summary.includes("Связи: 3") || !summary.includes("Оси: 1")) {
     throw Error("нет итоговых счётчиков");
   }
-  if (!summary.includes('style="--concept-color:#A9381F"')) throw Error("нет цвета понятия в чипе");
-  if (!summary.includes(conceptIconPaths("style_historicism"))) throw Error("нет знака в чипе");
+  if (!summary.includes("--chart-color:#A9381F")) throw Error("нет цвета понятия в секторе");
+  if (!summary.includes(conceptIconPaths("style_historicism"))) throw Error("нет знака в легенде");
   // Компактный режим — по умолчанию; профиль свёрнут и открывается по кнопке.
   if (!html.includes('data-style-mode="compact"')) throw Error("нет компактного режима");
   if (!html.includes('<details class="style-profile">')) throw Error("профиль не свёрнут");
   if (html.includes('<details class="style-profile" open>')) throw Error("профиль открыт по умолчанию");
 });
 
-Deno.test("compact summary marks objections and fills the trait axis instead of numbers", () => {
+Deno.test("compact summary hatches the objection and keeps the colour of the concept", () => {
   const link = {
     id: 1, other_id: 7, other_type_code: "art_styles", other_title: "Модерн", other_slug: "modern",
     role: "classification_membership", role_id: "membership", role_title: "Принадлежность",
@@ -303,25 +307,33 @@ Deno.test("compact summary marks objections and fills the trait axis instead of 
   const negation = {
     id: 2, other_id: 7, other_type_code: "art_styles", other_title: "Модерн", other_slug: "modern",
     role: "classification_negation", role_id: "negation", role_title: "Отрицание",
+    concept_icon: "style_historicism", concept_color: "#A9381F",
     citations: [{ source_entity_id: 2, source_slug: "s", source_title: "Источник" }],
   };
+  const second = {
+    id: 4, other_id: 8, other_type_code: "art_styles", other_title: "Архитектура", other_slug: "architecture",
+    role: "classification_membership", role_id: "membership", role_title: "Принадлежность",
+    concept_icon: "style_historicism", concept_color: "#4F725D",
+    citations: [{ source_entity_id: 3, source_slug: "s", source_title: "Источник" }],
+  };
   const trait = {
-    id: 3, other_id: 9, other_type_code: "morphological_trait", other_title: "Остекление", other_slug: "glass",
+    id: 3, other_id: 3361, other_type_code: "morphological_trait", other_title: "Ленточное остекление", other_slug: "glass",
     role: "classification_trait", role_id: "trait", role_title: "Наличие признака",
-    concept_icon: "trait_corner_glass", concept_color: "#3B6E8C",
+    concept_icon: "trait_ribbon_window", concept_color: "#3B6E8C",
     citations: [{ source_entity_id: 1, source_slug: "s", source_title: "Источник" }],
   };
-  const set = { id: "s", code: "style_solutions", title: "Стили", fields: [], links: [link, negation, trait] };
+  const set = { id: "s", code: "style_solutions", title: "Стили", fields: [], links: [link, negation, second, trait] };
   const html = styleAnalysis({ relation_sets: [set] } as unknown as PublicCard);
   const summary = html.split('<div class="style-summary">')[1]?.split("</div></details>")[0] ?? "";
-  if (!summary.includes('data-objected="true"')) throw Error("оспоривание не помечено");
+  // Оспаривание: цвет сектора сохраняется, поверх — диагональная штриховка (Р2.5).
+  if (!summary.includes('class="chart-ring-hatch"')) throw Error("оспоривание не заштриховано");
+  if (!summary.includes("--chart-color:#A9381F")) throw Error("оспоривание заменило цвет");
   if (!summary.includes("Оспаривается: 1 ист.")) throw Error("нет счётчика оспаривания");
-  // Оспаривание — знаком, цвет понятия сохраняется.
-  if (!summary.includes("--concept-color:#A9381F")) throw Error("оспоривание заменило цвет");
-  // Ось признаков: мягкая заливка вместо чисел (Р2.4).
-  const traitAxis = summary.split('data-axis="morphological_trait"')[1] ?? "";
-  if (traitAxis.includes("style-chip-share")) throw Error("на оси признаков есть числа");
-  if (!traitAxis.includes("--fill:100%")) throw Error("нет заливки по доле");
+  // Признаки — по слою здания, без чисел долей (Р2.4).
+  const traits = summary.split('data-axis="morphological_trait"')[1] ?? "";
+  if (traits.includes("style-legend-share")) throw Error("на оси признаков есть числа");
+  if (!traits.includes("Свет")) throw Error("нет слоя признака");
+  if (!traits.includes("1 призм.")) throw Error("нет счётчика признаков");
 });
 
 Deno.test("expanded design opens the profile and hides the compact summary", () => {
@@ -351,7 +363,7 @@ Deno.test("compact summary falls back to the axis colour and icon", () => {
   const summary = html.split('<div class="style-summary">')[1]?.split("</div></details>")[0] ?? "";
   if (!summary.includes(conceptIconPaths("axis_styles"))) throw Error("нет запасного знака оси");
   if (summary.includes("--concept-color")) throw Error("цвет без данных");
-  if (!summary.includes("style-chip-share")) throw Error("нет доли у понятия");
+  if (!summary.includes("style-plate-share")) throw Error("нет доли у понятия");
 });
 
 Deno.test("compact summary and expanded profile agree on concepts and sources", () => {
@@ -383,7 +395,7 @@ Deno.test("compact summary and expanded profile agree on concepts and sources", 
     const compactAxis = summary.split(`data-axis="${axis}">`)[1]?.split("</section>")[0] ?? "";
     const profileAxis = profile.split(`data-axis="${axis}">`)[1]?.split("</section>")[0] ?? "";
     if (!compactAxis && !profileAxis) continue;
-    const chips = linksOf(compactAxis, /class="style-chip-link" href="([^"]+)"/g);
+    const chips = linksOf(compactAxis, /class="style-(?:plate|legend|trait)-link" href="([^"]+)"/g);
     const concepts = linksOf(profileAxis, /class="style-score"[^>]*><a href="([^"]+)"/g);
     if (chips.join() !== concepts.join()) {
       throw Error(`${axis}: чипы ${chips.join()} против понятий профиля ${concepts.join()}`);
