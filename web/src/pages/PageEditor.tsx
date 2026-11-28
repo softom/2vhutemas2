@@ -82,7 +82,7 @@ function Workspace({page,typeId,catalog,onCreated}: {page: Page; typeId: string;
     setError(""); setLayout(null); setSelected(""); setName(""); setBusy(!!chosen);
     if (chosen) request<Layout>("/admin/layouts/"+chosen,{signal:ctrl.signal}).then(l => {
       if (ctrl.signal.aborted) return;
-      setLayout(l); setSelected(l.slots[0]?.id ?? ""); setBusy(false);
+      setLayout(l); if (l.assigned) setName(l.name + " · рабочая копия"); setSelected(l.slots[0]?.id ?? ""); setBusy(false);
     }).catch(e => {if (!ctrl.signal.aborted) {setError(errorText(e)); setBusy(false);}});
     return () => ctrl.abort();
   }, [chosen,ready]);

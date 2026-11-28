@@ -27,6 +27,7 @@ export function PlacementBoard({layout,widgets,selected,busy,first,last,onSelect
   const [source,setSource] = useState<Source | null>(null);
   const [hover,setHover] = useState<Cell | null>(null);
   const [message,setMessage] = useState("");
+  const [dragging,setDragging] = useState(false);
   const saving = useRef(false);
   const editable = !!layout && !layout.assigned && !busy;
   const columns = layout?.grid_columns ?? 4;
@@ -50,10 +51,11 @@ export function PlacementBoard({layout,widgets,selected,busy,first,last,onSelect
     event.dataTransfer.setData("text/plain",slot?.id ?? widget.id);
     pick(widget,slot);
   }
-  function cellAt(event: DragEvent) {
-    const node = document.elementsFromPoint(event.clientX,event.clientY).find(el =>
-      event.currentTarget.contains(el) && el.hasAttribute("data-drop-row")) as HTMLElement | undefined;
-    return node ? { row:Number(node.dataset.dropRow),col:Number(node.dataset.dropCol) } : null;
+  function handle(widget: WidgetDefinition, slot?: Slot) {
+    return editable && widget.widths.length > 0 && <span className="drag-handle"
+      title="Перетащите в ячейку сетки" draggable
+      onDragStart={event => { setDragging(true); drag(event, widget, slot); }}
+      onDragEnd={() => { setDragging(false); setHover(null); setSource(null); }}>⠿</span>;
   }
   async function place(cell: Cell) {
     if (!layout || !source || !editable || saving.current) return;
@@ -76,43 +78,42 @@ export function PlacementBoard({layout,widgets,selected,busy,first,last,onSelect
   const reason = layout && source && hover ? obstacle(layout,source,hover) : "";
   return <>
     <aside><h2>Каталог виджетов</h2><ul className="pe-palette">{widgets.map(w=><li key={w.id}>
-      <button type="button" disabled={!editable || !w.widths.length} draggable={editable}
+      <button type="button" disabled={!editable || !w.widths.length}
         aria-pressed={source?.widget.id===w.id && !source.slot}
-        onDragStart={e=>drag(e,w)} onDragEnd={()=>setHover(null)} onClick={()=>pick(w)}>{w.name}</button>
+        onClick={()=>pick(w)}>{handle(w)}{w.name}</button>
     </li>)}</ul></aside>
     <section><h2>Сетка макета</h2>
       {layout?.assigned && <p>Для перемещения создайте рабочую копию.</p>}
-      {source && <div className="pe-placement"><label>Ширина слота
+      {source && !dragging && <div className="pe-placement"><label>Ширина слота
         <select aria-label="Ширина слота" value={source.width} onChange={e=>setSource({...source,width:Number(e.target.value)})}>
           {source.widget.widths.map(w=><option key={w} value={w}>{w}</option>)}</select></label>
         <span>{source.widget.name} · выберите ячейку</span>
         <button type="button" onClick={()=>{setSource(null);setHover(null);setMessage("");}}>Отмена</button>
       </div>}
-      {editable && current && !source && <button type="button" onClick={()=>{
+      {editable && current && (!source || dragging) && <button type="button" onClick={()=>{
         const w=widgets.find(w=>w.id===current.widget_id); if(w) pick(w,current);
       }}>Переместить выбранный слот</button>}
       <p role="status" className="pe-feedback">{reason || message || (hover && source ? `Строка ${hover.row}, колонка ${hover.col}, ширина ${source.width}.` : "")}</p>
-      <div className="pe-grid" style={{gridTemplateColumns:`repeat(${columns}, minmax(0, 1fr))`}}
-        onDragOver={e=>{if (!source || !editable) return; const cell=cellAt(e); if(cell){e.preventDefault();setHover(cell);}}}
-        onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node | null))setHover(null);}}
-        onDrop={e=>{e.preventDefault();const cell=cellAt(e);if(cell)void place(cell);}}>
+      <div className="pe-grid" style={{gridTemplateColumns:`repeat(${columns}, minmax(0, 1fr))`}}>
         {Array.from({length:columns},(_,i)=><span className="pe-track" key={i}>Колонка {i+1}</span>)}
         {rows.flatMap((row,index)=>Array.from({length:columns},(_,i)=>{
           const col=i+1;
           const hot=!!source && !!hover && row>=hover.row && row<hover.row+source.height && col>=hover.col && col<hover.col+source.width;
-          return <button type="button" key={row+":"+col} data-drop-row={row} data-drop-col={col} disabled={!editable || !source}
+          return <button type="button" key={row+":"+col} data-drop-row={row} data-drop-col={col} disabled={!editable} aria-disabled={!editable || !source}
             aria-label={`Строка ${row}, колонка ${col}`} data-target={hot ? reason ? "invalid" : "valid" : undefined}
-            style={{gridColumn:col,gridRow:index+2}} onFocus={()=>source && setHover({row,col})}
+            style={{gridColumn:col,gridRow:index+2,zIndex:dragging ? 2 : undefined}}
+            onDragOver={e=>{if(source && editable){e.preventDefault();e.dataTransfer.dropEffect=source.slot ? "move" : "copy";setHover({row,col});}}}
+            onDragLeave={()=>setHover(null)}
+            onDrop={e=>{e.preventDefault();setDragging(false);void place({row,col});}} onFocus={()=>source && setHover({row,col})}
             onClick={()=>void place({row,col})}/>;
         }))}
         {layout?.slots.map(s=>{
           const w=widgets.find(w=>w.id===s.widget_id);
-          return <button type="button" key={s.id} className="pe-slot" data-slot-id={s.id} draggable={editable && !!w}
+          return <button type="button" key={s.id} className="pe-slot" data-slot-id={s.id}
             aria-pressed={selected===s.id} style={{gridColumn:`${s.column_start}/span ${s.column_span}`,
               gridRow:`${rows.indexOf(s.row_start)+2}/span ${s.row_span}`}}
-            onDragStart={e=>w && drag(e,w,s)} onDragEnd={()=>setHover(null)}
             onClick={()=>{if(source)void place({row:s.row_start,col:s.column_start});else onSelect(s.id);}}>
-            {s.widget_name ?? w?.name}{s.id===first && <small>Начало повтора</small>}{s.id===last && <small>Конец повтора</small>}<small>Ширина {s.column_span} · порядок {s.sort_order}</small></button>;
+            {w && handle(w,s)}{s.widget_name ?? w?.name}{s.id===first && <small>Начало повтора</small>}{s.id===last && <small>Конец повтора</small>}<small>Ширина {s.column_span} · порядок {s.sort_order}</small></button>;
         })}
       </div>
       {!busy && !layout?.slots.length && <p>Слотов пока нет.</p>}
