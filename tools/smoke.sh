@@ -409,6 +409,14 @@ contains "у ветви «Кто» свой набор" 'full_name' "$(body)"
 P=$(curl -s -X POST -H "$AUTH" -H "$JSON" -d '{"code":"smoke_capacity","title_ru":"smoke: вместимость","unit":"мест","value_type":"integer","definition":"Только зал"}' $API/parameters)
 PID_PARAM=$(echo "$P" | field id)
 check "параметр заведён" "да" "$([ -n "$PID_PARAM" ] && echo да || echo нет)"
+# The fixture uses a fixed code. PostgreSQL cascades its items and attachments.
+cleanup_smoke_set() {
+  docker exec -i -e PGPASSWORD="$SPW" supa_db psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d "$DB" -q -c "
+    delete from app.parameter_sets where code='smoke_set' and title_ru in ('smoke: набор','smoke: набор правленый');"
+}
+trap 'cleanup_smoke_set || exit 1' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 curl -s -X POST -H "$AUTH" -H "$JSON" -d '{"code":"smoke_set","title_ru":"smoke: набор"}' $API/parameter-sets >/dev/null
 check "состав набора" 200 "$(code -X PUT -H "$AUTH" -H "$JSON" -d '{"items":[{"parameter":"smoke_capacity"}]}' $API/parameter-sets/smoke_set/items)"
 check "набор привязан к ветви" 200 "$(code -X POST -H "$AUTH" -H "$JSON" -d '{"type":"architecture_object"}' $API/parameter-sets/smoke_set/types)"
@@ -583,8 +591,8 @@ docker exec -i -e PGPASSWORD="$SPW" supa_db psql -U supabase_admin -d "$DB" -At 
 create temporary table smoke_e as
   select id from app.entities
    where slug like 'smoke-%' or title_ru like 'smoke%'
-      or id in ($EID,$EID2,$LID1,$LID2,${SRCID:-0},${DID:-0},${PID:-0},${IMGID:-0})
-      or id in (select entity_id from app.media_assets where id = '$AID');
+      or id in (${EID:-0},${EID2:-0},${LID1:-0},${LID2:-0},${SRCID:-0},${DID:-0},${PID:-0},${IMGID:-0})
+      or id in (select entity_id from app.media_assets where id = nullif('$AID','')::uuid);
 create temporary table smoke_l as
   select id from app.links where from_entity_id in (select id from smoke_e) or to_entity_id in (select id from smoke_e);
 update app.entities set status='draft', published_revision_id=null, working_revision_id=null where id in (select id from smoke_e);
@@ -594,30 +602,33 @@ delete from app.document_entity_refs r using app.revisions rev
 delete from app.document_entity_refs where entity_id in (select id from smoke_e);
 delete from app.revision_reviews rr using app.revisions r
  where rr.revision_id = r.id and (r.entity_id in (select id from smoke_e) or r.link_id in (select id from smoke_l)
-   or r.material_id in (select id from app.materials where asset_id = '$AID'));
+   or r.material_id in (select id from app.materials where asset_id = nullif('$AID','')::uuid));
 delete from app.revisions where entity_id in (select id from smoke_e) or link_id in (select id from smoke_l)
-   or material_id in (select id from app.materials where asset_id = '$AID'
+   or material_id in (select id from app.materials where asset_id = nullif('$AID','')::uuid
                       or entity_id in (select id from smoke_e) or link_id in (select id from smoke_l));
 delete from app.material_credits mc using app.materials m where mc.material_id = m.id
-   and (m.entity_id in (select id from smoke_e) or m.link_id in (select id from smoke_l) or m.asset_id = '$AID');
-delete from app.materials where entity_id in (select id from smoke_e) or link_id in (select id from smoke_l) or asset_id = '$AID';
+   and (m.entity_id in (select id from smoke_e) or m.link_id in (select id from smoke_l) or m.asset_id = nullif('$AID','')::uuid);
+delete from app.materials where entity_id in (select id from smoke_e) or link_id in (select id from smoke_l) or asset_id = nullif('$AID','')::uuid;
 delete from app.links where id in (select id from smoke_l);
 delete from app.entity_tags where entity_id in (select id from smoke_e);
 delete from app.indicators where entity_id in (select id from smoke_e);
-delete from app.media_files where asset_id = '$AID'
+delete from app.media_files where asset_id = nullif('$AID','')::uuid
    or asset_id in (select id from app.media_assets where entity_id in (select id from smoke_e));
-delete from app.media_assets where id = '$AID' or entity_id in (select id from smoke_e);
+delete from app.media_assets where id = nullif('$AID','')::uuid or entity_id in (select id from smoke_e);
 delete from app.slug_history where entity_id in (select id from smoke_e);
 delete from app.entity_parameter_sets where entity_id in (select id from smoke_e);
 delete from app.entities where id in (select id from smoke_e);
 delete from app.tags where lower(title) like 'smoke-%';
-delete from app.parameter_sets where code like 'smoke%';
+delete from app.parameter_sets where code='smoke_set' and title_ru in ('smoke: набор','smoke: набор правленый');
 delete from app.parameters where code like 'smoke%';
 -- Журнал поиска (Р-113): запросы самого прогона — не запросы читателей.
 delete from app.search_queries where lower(query) like 'smoke%' or lower(query) = 'a';
 " >/dev/null
+cleanup_smoke_set || exit 1
+trap - EXIT INT TERM
 LEFT=$(docker exec -i -e PGPASSWORD="$SPW" supa_db psql -U supabase_admin -d "$DB" -At -c "
 select (select count(*) from app.entities where slug like 'smoke-%' or title_ru like 'smoke%')
+     + (select count(*) from app.parameter_sets where code='smoke_set')
      + (select count(*) from app.tags where lower(title) like 'smoke-%')
      + (select count(*) from app.parameters where code like 'smoke%')")
 check "тестовые записи убраны" 0 "$LEFT"
