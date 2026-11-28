@@ -1,0 +1,999 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "step": {
+      "enum": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    "uid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "uid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "uid",
+          "version"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "actor_uid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "operation_uid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {}
+  },
+  "required": [
+    "schema_version",
+    "step",
+    "uid",
+    "version",
+    "inputs",
+    "actor_uid",
+    "at",
+    "operation_uid",
+    "data"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "source_uid": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "text": {
+                "type": "string"
+              },
+              "published_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "received_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "access": {
+                "enum": [
+                  "full",
+                  "abstract_only",
+                  "unavailable"
+                ]
+              },
+              "media": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "urls": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            },
+            "required": [
+              "source_uid",
+              "url",
+              "text",
+              "published_at",
+              "received_at",
+              "sha256",
+              "access",
+              "media",
+              "urls"
+            ],
+            "additionalProperties": false
+          },
+          "inputs": {
+            "minItems": 0,
+            "uniqueItems": true,
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 2
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "category_uid": {
+                "enum": [
+                  "00bad958-ec67-5a13-a6fd-6dd35f891ef8",
+                  "9117a9a7-5c3d-5c12-9166-2bf629d17c12",
+                  "d1a1387c-1daf-54d8-8086-0352820ebc6e",
+                  "88581555-2a26-5a0a-8183-637999ccf6f0",
+                  "20f97606-107c-55d7-ac71-5e14efa9dc7f",
+                  "a3d47d57-d5e8-5adc-86c9-0b6a53b42a9a"
+                ]
+              },
+              "event": {
+                "type": "string",
+                "minLength": 1
+              },
+              "event_date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source_role": {
+                "enum": [
+                  "primary",
+                  "supports",
+                  "adds",
+                  "disputes",
+                  "reprint",
+                  "unknown"
+                ]
+              },
+              "entity_uids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "doi": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version_kind": {
+                "enum": [
+                  "journal",
+                  "preprint",
+                  "other",
+                  "unknown"
+                ]
+              },
+              "science": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "shelf",
+                  "issn",
+                  "license",
+                  "is_oa"
+                ],
+                "properties": {
+                  "shelf": {
+                    "enum": [
+                      "Архитектурная наука и технологии",
+                      "Теория, история архитектуры и градостроительства",
+                      "Искусствоведение и визуальная культура",
+                      "Российская архитектурная наука"
+                    ]
+                  },
+                  "issn": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "license": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_oa": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "required": [
+              "category_uid",
+              "event",
+              "event_date",
+              "source_role",
+              "entity_uids",
+              "doi",
+              "version_kind"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "category_uid": {
+                      "const": "a3d47d57-d5e8-5adc-86c9-0b6a53b42a9a"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "science"
+                  ]
+                }
+              }
+            ]
+          },
+          "inputs": {
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 3
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "category_uid": {
+                "enum": [
+                  "00bad958-ec67-5a13-a6fd-6dd35f891ef8",
+                  "9117a9a7-5c3d-5c12-9166-2bf629d17c12",
+                  "d1a1387c-1daf-54d8-8086-0352820ebc6e",
+                  "88581555-2a26-5a0a-8183-637999ccf6f0",
+                  "20f97606-107c-55d7-ac71-5e14efa9dc7f",
+                  "a3d47d57-d5e8-5adc-86c9-0b6a53b42a9a"
+                ]
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1
+              },
+              "raw": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "uid",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "rejected": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "uid",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "published": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "uid",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "operation": {
+                "enum": [
+                  "group",
+                  "merge",
+                  "split",
+                  "detach"
+                ]
+              },
+              "supersedes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "uid",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "arguments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "uid",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "category_uid",
+              "summary",
+              "raw",
+              "rejected",
+              "published",
+              "operation",
+              "supersedes",
+              "arguments"
+            ],
+            "additionalProperties": false
+          },
+          "inputs": {
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 4
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "enum": [
+                  "dossier",
+                  "watch",
+                  "reject"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revisit_when": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "votes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "argument_uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "vote": {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "unrated"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "argument_uid",
+                    "vote"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "to_catalog": {
+                "type": "boolean"
+              },
+              "evidence_snapshot": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "budget_kopecks": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "action",
+              "reason",
+              "revisit_when",
+              "votes",
+              "to_catalog",
+              "evidence_snapshot",
+              "budget_kopecks"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "watch"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "revisit_when": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "reject"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "evidence_snapshot": {
+                      "minItems": 1
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "inputs": {
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 5
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "archive_uids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "locator": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "role": {
+                      "enum": [
+                        "primary",
+                        "supports",
+                        "adds",
+                        "disputes",
+                        "reprint",
+                        "unknown"
+                      ]
+                    },
+                    "access": {
+                      "enum": [
+                        "full",
+                        "abstract_only",
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "uid",
+                    "url",
+                    "locator",
+                    "role",
+                    "access"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "claims": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "evidence_uids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  },
+                  "required": [
+                    "uid",
+                    "text",
+                    "evidence_uids"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "gaps": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "spent_kopecks": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "archive_uids",
+              "evidence",
+              "claims",
+              "gaps",
+              "questions",
+              "spent_kopecks"
+            ],
+            "additionalProperties": false
+          },
+          "inputs": {
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 6
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "write",
+                  "collect_more",
+                  "hold"
+                ]
+              },
+              "angle": {
+                "type": "string",
+                "minLength": 1
+              },
+              "opinion": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "claims": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "outcome",
+              "angle",
+              "opinion",
+              "claims",
+              "notes"
+            ],
+            "additionalProperties": false
+          },
+          "inputs": {
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 7
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "entity_uid": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "revision_uid": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "media_uids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "link_uids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "verify": {
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              },
+              "review": {
+                "enum": [
+                  "pending",
+                  "approved"
+                ]
+              },
+              "reviewer_uid": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "entity_uid",
+              "revision_uid",
+              "title",
+              "media_uids",
+              "link_uids",
+              "verify",
+              "review",
+              "reviewer_uid"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "review": {
+                      "const": "approved"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "reviewer_uid": {
+                      "type": "string"
+                    },
+                    "verify": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "inputs": {
+            "minItems": 2,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "step": {
+            "const": 8
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "entity_uid": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "revision_uid": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "slot_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "status": {
+                "enum": [
+                  "scheduled",
+                  "withdrawn",
+                  "published"
+                ]
+              },
+              "published_revision_uid": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "entity_uid",
+              "revision_uid",
+              "slot_at",
+              "status",
+              "published_revision_uid"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "published"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "published_revision_uid": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "scheduled"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "published_revision_uid": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "inputs": {
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    }
+  ]
+}

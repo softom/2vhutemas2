@@ -553,6 +553,7 @@ export interface RobotCover {
   started_at?: string; pending?: { action: string; at: string }; style_key?: string; style_name?: string;
 }
 export interface RobotPreparedFull extends RobotPrepared {
+  generation_id?: string; review_required?: boolean; sync_pending?: boolean; review_revision_id?: string; publication_error?: string;
   story_key: string;
   cover?: RobotCover;
   entity_id?: number;
@@ -791,7 +792,7 @@ export const api = {
   robotRetry: (story_key: string) =>
     request<{ queued: unknown }>("/news-robot/retry", { method: "POST", body: JSON.stringify({ story_key }) }),
   robotRunView: (id: string) => request<RobotRunView>(`/news-robot/runs/${encodeURIComponent(id)}/view`),
-  robotQueue: (body: { action: "add" | "move" | "remove"; story_key: string; [key: string]: unknown }) =>
+  robotQueue: (body: { action: "add" | "move" | "remove" | "approve"; story_key: string; [key: string]: unknown }) =>
     request<RobotQueue>("/news-robot/queue", { method: "POST", body: JSON.stringify(body) }),
   robotCandidates: () =>
     request<{ items: RobotSourceCandidate[]; pending: { action: string; domain?: string; url?: string; decision?: string; story_key?: string; verdict?: string }[]; learned: RobotLearned | null }>("/news-robot/candidates"),

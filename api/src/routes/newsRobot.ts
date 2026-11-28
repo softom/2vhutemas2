@@ -12,7 +12,8 @@ import { ApiError } from "../lib/errors.ts";
 import { require as requirePermission } from "../lib/auth.ts";
 import type { AppEnv } from "../lib/http.ts";
 
-import { sql } from "../lib/db.ts";
+import { changeArchiveStatus } from "./entities.ts";
+import { sql, transaction } from "../lib/db.ts";
 import { loadIntake } from "./entityIntake.ts";
 export const newsRobot = new Hono<AppEnv>();
 
@@ -254,6 +255,9 @@ interface QueueItem {
   url?: string;
   date: string;
   time: string;
+  approved_revision_id?: string;
+  approved_generation?: string;
+  keep_manual_revision?: string;
   added_at: string;
   by?: string;
 }
@@ -418,6 +422,10 @@ newsRobot.get("/prepared/:key", async (c) => {
   if (!STORY.test(key)) throw new ApiError("validation_failed", "Неверная история");
   const rec = await readJson<Row>(`${ROOT}/state/prepared/${key}.json`);
   if (!rec) throw new ApiError("not_found", "Новость ещё не подготовлена");
+  if (rec.entity_id && rec.review_required) {
+    const [row] = await sql`select working_revision_id from app.entities where id=${Number(rec.entity_id)}`;
+    rec.review_revision_id = row?.working_revision_id;
+  }
   const pending = (await pendingCovers())[key];
   if (pending) rec.cover = { ...((rec.cover as Row) ?? {}), pending };
   return c.json(rec);
@@ -478,8 +486,16 @@ newsRobot.get("/runs/:id/view", async (c) => {
 });
 
 /** Стек на публикацию: слоты выхода по дням. Стек принадлежит редактору (WIKI/Новости.md, раздел 5). */
+// The robot takes the same advisory file lock while committing a release.
+for (const route of ["/queue", "/regenerate"]) {
+  newsRobot.use(route, async (_c, next) => {
+    const file = await Deno.open(`${ROOT}/inbox/release.lock`, {create:true, write:true});
+    try { await file.lock(true); await next(); } finally { file.close(); }
+  });
+}
 newsRobot.post("/queue", async (c) => {
   const principal = requirePermission(c.get("principal"), "su");
+  requirePermission(principal, "publish");
   const body = await c.req.json().catch(() => null) as Row | null;
   const q = await readQueue();
   const key = String(body?.story_key ?? "");
@@ -489,13 +505,32 @@ newsRobot.post("/queue", async (c) => {
   // обмен с уже вышедшей Levanger увёл её в стеке на другой день, а Astra вышла в прошедший слот).
   const published = async (k: string) =>
     (await readJson<Row>(`${ROOT}/state/prepared/${k}.json`))?.publication === "вышла";
-  if (body?.action === "add") {
+  const prepared = await readJson<Row>(`${ROOT}/state/prepared/${key}.json`);
+  const entityId = Number(prepared?.entity_id);
+  if (body?.action === "approve") {
+    const item = q.items.find(i => i.story_key === key);
+    const [row] = await sql`select working_revision_id,status from app.entities where id=${entityId || 0}`;
+    if (!item || !body.revision_id || row?.working_revision_id !== body.revision_id ||
+        row.status !== "draft" || body.generation_id !== prepared?.generation_id ||
+        (prepared?.sync_pending && !(body.keep_manual === true && prepared.publication_error)))
+      throw new ApiError("version_conflict", "Обновите превью черновика");
+    item.approved_generation = prepared?.generation_id as string | undefined;
+    item.keep_manual_revision = body.keep_manual === true ? String(body.revision_id) : undefined;
+    item.approved_revision_id = String(body.revision_id);
+  } else if (body?.action === "add") {
     if (q.items.some((i) => i.story_key === key)) throw new ApiError("duplicate", "История уже в стеке");
     const now = moscowNow().toISOString().slice(0, 16).replace("T", " ");
     const free = q.days.flatMap((d) => q.times.map((t) => `${d} ${t}`)).find((s) => !taken.has(s) && s > now);
     if (!free) throw new ApiError("validation_failed", "Свободных слотов на ближайшие дни нет");
     const [date, time] = free.split(" ");
     const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 300) : undefined);
+    if (entityId) {
+      const [row] = await sql`select status from app.entities where id=${entityId}`;
+      if (row?.status === "archived") {
+        requirePermission(principal, "create_delete");
+        await transaction(principal.contributorId, tx => changeArchiveStatus(tx,entityId,principal.contributorId,"restore",undefined,true));
+      }
+    }
     q.items.push({
       story_key: key, run_id: str(body.run_id), title: str(body.title), topic: str(body.topic),
       final: typeof body.final === "number" ? body.final : undefined, url: str(body.url),
@@ -520,6 +555,10 @@ newsRobot.post("/queue", async (c) => {
     [mine.date, mine.time] = [date, time];
   } else if (body?.action === "remove") {
     if (await published(key)) throw new ApiError("validation_failed", "Новость уже вышла — снять её со стека нельзя");
+    if (entityId && q.items.some(i => i.story_key === key)) {
+      requirePermission(principal, "create_delete");
+      await transaction(principal.contributorId, tx => changeArchiveStatus(tx,entityId,principal.contributorId,"archive",undefined,true));
+    }
     q.items = q.items.filter((i) => i.story_key !== key);
   } else {
     throw new ApiError("validation_failed", "action: add, move или remove");
@@ -540,9 +579,11 @@ newsRobot.post("/regenerate", async (c) => {
   const body = await c.req.json().catch(() => null) as Row | null;
   const key = String(body?.story_key ?? "");
   if (!STORY.test(key)) throw new ApiError("validation_failed", "Неверная история");
-  if (!(await readJson<Row>(`${ROOT}/state/prepared/${key}.json`))) {
-    throw new ApiError("not_found", "Новость ещё не подготовлена — перегенерировать нечего");
-  }
+  const prepared = await readJson<Row>(`${ROOT}/state/prepared/${key}.json`);
+  if (!prepared) throw new ApiError("not_found", "Новость ещё не подготовлена");
+  if (prepared.publication === "вышла" || prepared.status === "переделывается" ||
+      await readJson<Row>(`${ROOT}/inbox/regenerate/${key}.json`))
+    throw new ApiError("version_conflict", "Проверьте состояние выпуска перед повторным запросом");
   const raw = typeof body?.input === "string" ? body.input.slice(0, 20000) : "";
   const urls: string[] = [];
   const text: string[] = [];
@@ -553,9 +594,10 @@ newsRobot.post("/regenerate", async (c) => {
     else text.push(t);
   }
   const note = typeof body?.note === "string" ? body.note.slice(0, 2000) : "";
-  const req = { story_key: key, urls, text: text.join("\n"), note, by: principal.displayName, at: new Date().toISOString() };
+  const req = { request_id: crypto.randomUUID(), story_key: key, urls, text: text.join("\n"), note, by: principal.displayName, at: new Date().toISOString() };
   await Deno.mkdir(`${ROOT}/inbox/regenerate`, { recursive: true });
-  await Deno.writeTextFile(`${ROOT}/inbox/regenerate/${key}.json`, JSON.stringify(req));
+  await Deno.writeTextFile(`${ROOT}/inbox/regenerate/${key}.tmp`, JSON.stringify(req));
+  await Deno.rename(`${ROOT}/inbox/regenerate/${key}.tmp`, `${ROOT}/inbox/regenerate/${key}.json`);
   return c.json({ queued: req }, 202);
 });
 

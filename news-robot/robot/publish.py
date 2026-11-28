@@ -23,6 +23,7 @@ import json
 import os
 import re
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -245,9 +246,50 @@ def update_release(api: Api, rec: dict, q: dict, log) -> None:
     log("info", "publish", "слот выхода обновлён", story=rec["story_key"], slot=rec["release_slot"])
 
 
-def publish(api: Api, rec: dict, log) -> None:
+@contextmanager
+def release_lock(root: Path):
+    # Deno's FsFile.lock and flock share the same Linux kernel lock.
+    with (root / "inbox" / "release.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def sync_regenerated(api, rec):
+    news = rec["story"]["news"]
+    candidate = rec["story"].get("candidate") or {}
+    sources = [*(news.get("sources") or []), *(candidate.get("sources") or [])]
+    entity = f"/entities/{rec['entity_id']}"
+    title = news.get("title") or candidate.get("title_ru") or rec["story_key"]
+    blocks = body_blocks(news, sources)
+    for index, block in enumerate(blocks):
+        seed = f"{entity}/{rec.get('generation_id') or rec.get('ready_at')}/{index}"
+        block["id"] = uuid.uuid5(uuid.NAMESPACE_URL, seed).hex[:12]
+    current = api.call("GET", entity)
+    if current.get("status") != "draft":
+        raise ApiFailure("Для обновления нужен действующий черновик")
+    if current["latest_revision_id"] != rec.get("revision_id"):
+        # A lost PATCH response is recoverable only if the stored text matches.
+        if current.get("body_json") != blocks or current.get("title_ru") != title:
+            raise ApiFailure("Черновик изменён редактором. Сохранена предложенная перегенерация.")
+        revision = current["latest_revision_id"]
+    else:
+        result = api.call("PATCH", entity, json={"base_revision_id": rec["revision_id"],
+                          "title_ru": title, "body_json": blocks})
+        revision = result["revision_id"]
+    rec.update(revision_id=revision, sync_pending=False, review_required=True)
+    rec.pop("publication_error", None)
+
+
+def publish(api: Api, rec: dict, log, revision: str) -> None:
     # Publish only the news; legacy catalog proposals require separate approval.
-    res = api.call("POST", f"/entities/{rec['entity_id']}/publish", json={"note": "Робот новостей: выход в слот"})
+    res = api.call("POST", f"/entities/{rec['entity_id']}/publish", json={"note": "Робот новостей: выход в слот",
+                   "revision_id": revision, "require_current": True})
     rec["published_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     rec["publication"] = "вышла"
     rec["published_revision_id"] = res.get("published_revision_id")
@@ -268,31 +310,52 @@ def run(root: Path, log, now_all: bool = False, only: set[str] | None = None, ll
         key = q["story_key"]
         if only and key not in only:
             continue
-        path = pdir / f"{key}.json"
-        rec = _read(path)
-        if not rec or rec.get("status") != "готово" or rec.get("publication") == "вышла":
-            continue
-        try:
-            if not rec.get("entity_id"):
-                create_draft(api, rec, q, log, llm)
-                rec["publication"] = "черновик"
+        with release_lock(root):
+            items = (_read(root / "inbox" / "queue.json") or {}).get("items", [])
+            q = next((item for item in items if item["story_key"] == key), None)
+            if not q or (root / "inbox" / "regenerate" / f"{key}.json").exists():
+                continue
+            path = pdir / f"{key}.json"
+            rec = _read(path)
+            if not rec or rec.get("status") != "готово" or rec.get("publication") == "вышла":
+                continue
+            try:
+                if rec.get("origin") == "перегенерация по замечаниям" and "review_required" not in rec:
+                    rec.update(review_required=True, sync_pending=bool(rec.get("entity_id")))
+                if not rec.get("entity_id"):
+                    create_draft(api, rec, q, log, llm)
+                    rec["publication"] = "черновик"
+                    rec["sync_pending"] = False
+                    _write(path, rec)
+                    # Обложку выбрали до черновика — ставим первой сейчас (Р-107).
+                    if (rec.get("cover") or {}).get("chosen") and not rec["cover"].get("applied_at"):
+                        from .cover import apply as apply_cover
+                        v = next((x for x in rec["cover"].get("variants", []) if x["file"] == rec["cover"]["chosen"]), None)
+                        if v:
+                            apply_cover(root, rec, v, api, log)
+                            _write(path, rec)
+                elif rec.get("sync_pending"):
+                    if (q.get("keep_manual_revision") and q.get("approved_generation") == rec.get("generation_id")
+                            and q["keep_manual_revision"] == q.get("approved_revision_id")):
+                        rec.update(revision_id=q["keep_manual_revision"], sync_pending=False)
+                        rec.pop("publication_error", None)
+                    else:
+                        sync_regenerated(api, rec)
+                    _write(path, rec)
+                elif rec.get("release_slot") != f"{q['date']} {q['time']}":
+                    update_release(api, rec, q, log)
+                    _write(path, rec)
+                if now_all or f"{q['date']} {q['time']}" <= now_msk:
+                    current = api.call("GET", f"/entities/{rec['entity_id']}")
+                    revision = current["latest_revision_id"]
+                    if current.get("status") == "archived" or (rec.get("review_required") and
+                            (q.get("approved_revision_id") != revision or q.get("approved_generation") != rec.get("generation_id"))):
+                        continue
+                    publish(api, rec, log, revision)
+                    _write(path, rec)
+                    done += 1
+            except (ApiFailure, httpx.HTTPError) as e:
+                rec["publication_error"] = str(e)[:300]
                 _write(path, rec)
-                # Обложку выбрали до черновика — ставим первой сейчас (Р-107).
-                if (rec.get("cover") or {}).get("chosen") and not rec["cover"].get("applied_at"):
-                    from .cover import apply as apply_cover
-                    v = next((x for x in rec["cover"].get("variants", []) if x["file"] == rec["cover"]["chosen"]), None)
-                    if v:
-                        apply_cover(root, rec, v, api, log)
-                        _write(path, rec)
-            elif rec.get("release_slot") != f"{q['date']} {q['time']}":
-                update_release(api, rec, q, log)
-                _write(path, rec)
-            if now_all or f"{q['date']} {q['time']}" <= now_msk:
-                publish(api, rec, log)
-                _write(path, rec)
-                done += 1
-        except (ApiFailure, httpx.HTTPError) as e:
-            rec["publication_error"] = str(e)[:300]
-            _write(path, rec)
-            log("error", "publish", "публикатор: ошибка", story=key, error=str(e)[:200])
+                log("error", "publish", "публикатор: ошибка", story=key, error=str(e)[:200])
     return done

@@ -242,12 +242,17 @@ def regenerate(root: Path, llm: LLM, log, pipeline, fetcher: Fetcher) -> int:
     done = 0
     for req_path in sorted(rdir.glob("*.json")) if rdir.exists() else []:
         req = _read(req_path) or {}
-        req_path.unlink(missing_ok=True)
         key = req.get("story_key", "")
         path = root / ".state" / "prepared" / f"{key}.json"
         rec = _read(path)
-        if not rec or not llm.live:
-            log("warn", "regenerate", "нечего перегенерировать или LLM не настроена", story=key)
+        if not rec or rec.get("publication") == "вышла":
+            req_path.unlink(missing_ok=True)
+            continue
+        if req.get("request_id") and rec.get("generation_id") == req["request_id"] and rec.get("status") == "готово":
+            req_path.unlink(missing_ok=True)
+            continue
+        if not llm.live:
+            log("warn", "regenerate", "LLM не настроена", story=key)
             continue
         if rec.get("order"):
             cand, items, sources = _order_inputs(rec)
@@ -255,6 +260,7 @@ def regenerate(root: Path, llm: LLM, log, pipeline, fetcher: Fetcher) -> int:
             cand, items, sources = _story_inputs(root, rec.get("run_id"), key, pipeline)
         if cand is None or cand.get("lead_item") not in items:
             rec.update(status="ошибка", error="история не найдена в прогоне — перегенерировать нельзя")
+            req_path.unlink(missing_ok=True)
             _write(path, rec)
             continue
         old = rec.get("story") or {}
@@ -265,7 +271,7 @@ def regenerate(root: Path, llm: LLM, log, pipeline, fetcher: Fetcher) -> int:
         history = rec.get("history", [])
         if old:
             history = (history + [{"at": rec.get("ready_at"), "story": old}])[-5:]
-        rec.update(status="переделывается", started_at=now(), history=history, error=None)
+        rec.update(review_required=True, generation_id=req.get("request_id") or req.get("at") or now(), status="переделывается", started_at=now(), history=history, error=None)
         _write(path, rec)
         log("info", "regenerate", "перегенерация начата", story=key, urls=len(req.get("urls") or []))
         holder = pipeline.Run(id=f"regenerate-{key}", dir=root / "out" / "prepare", since=datetime.now(timezone.utc))
@@ -280,11 +286,13 @@ def regenerate(root: Path, llm: LLM, log, pipeline, fetcher: Fetcher) -> int:
         except Exception as e:  # noqa: BLE001
             rec.update(status="готово", error=f"перегенерация не удалась: {_error(e)}")
             _write(path, rec)
+            req_path.unlink(missing_ok=True)
             log("error", "regenerate", "перегенерация не удалась", story=key, error=str(e)[:200])
             continue
-        rec.update(status="готово", ready_at=now(), origin="перегенерация по замечаниям", story=story,
+        rec.update(sync_pending=bool(rec.get("entity_id")), status="готово", ready_at=now(), origin="перегенерация по замечаниям", story=story,
                    regenerated_by=req.get("by"), editor_input={k: req.get(k) for k in ("urls", "text", "note")})
         _write(path, rec)
+        req_path.unlink(missing_ok=True)
         log("info", "regenerate", "новость перегенерирована", story=key, issues=len(story.get("issues", [])))
         done += 1
     return done

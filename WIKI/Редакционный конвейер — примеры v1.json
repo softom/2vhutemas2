@@ -1,0 +1,444 @@
+[
+  [
+    {
+      "schema_version": 1,
+      "step": 1,
+      "uid": "ed515057-5210-555d-9857-38a8d1a2358a",
+      "version": 1,
+      "inputs": [],
+      "actor_uid": "8640a0b9-d96e-5b1b-bad9-f19739cfd72b",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "50a7b93b-851c-5f1d-90be-735fa89ad9d6",
+      "data": {
+        "source_uid": "f9471618-181b-5983-aa6c-c225744a993b",
+        "url": "https://example.org/architecture",
+        "text": "Бюро сообщило об открытии здания",
+        "published_at": null,
+        "received_at": "2026-11-28T14:00:00Z",
+        "sha256": "3fcb65e1696706055ec68ca97b73df79afab277c2b65d7120eb3c43d416bda39",
+        "access": "full",
+        "media": [],
+        "urls": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 2,
+      "uid": "c4d2a307-4633-5c1c-aa24-60143d7cf837",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "ed515057-5210-555d-9857-38a8d1a2358a",
+          "version": 1
+        }
+      ],
+      "actor_uid": "8640a0b9-d96e-5b1b-bad9-f19739cfd72b",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "4d358cf7-e55d-501e-8a10-1509efcc5044",
+      "data": {
+        "category_uid": "00bad958-ec67-5a13-a6fd-6dd35f891ef8",
+        "event": "Бюро сообщило об открытии здания",
+        "event_date": null,
+        "source_role": "primary",
+        "entity_uids": [],
+        "doi": null,
+        "version_kind": "other"
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 3,
+      "uid": "ce26bd76-3e82-57c8-81a7-5ca28fcdbed5",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "c4d2a307-4633-5c1c-aa24-60143d7cf837",
+          "version": 1
+        }
+      ],
+      "actor_uid": "8640a0b9-d96e-5b1b-bad9-f19739cfd72b",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "34417371-baa3-5de5-ba7d-aa36c02a52d9",
+      "data": {
+        "category_uid": "00bad958-ec67-5a13-a6fd-6dd35f891ef8",
+        "summary": "Бюро сообщило об открытии здания",
+        "raw": [
+          {
+            "uid": "c4d2a307-4633-5c1c-aa24-60143d7cf837",
+            "version": 1
+          }
+        ],
+        "rejected": [],
+        "published": [],
+        "operation": "group",
+        "supersedes": [],
+        "arguments": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 4,
+      "uid": "775d0396-1706-500d-b1b8-6d9e9c4dc8cf",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "ce26bd76-3e82-57c8-81a7-5ca28fcdbed5",
+          "version": 1
+        }
+      ],
+      "actor_uid": "e3b77a75-5bfc-5b86-83b6-8a056c064e16",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "fedc3e6b-c80b-5f94-baf1-31b308f6430e",
+      "data": {
+        "action": "dossier",
+        "reason": "Первичное сообщение",
+        "revisit_when": null,
+        "votes": [],
+        "to_catalog": false,
+        "evidence_snapshot": [
+          "Бюро сообщило об открытии здания"
+        ],
+        "budget_kopecks": 0
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 5,
+      "uid": "31a71957-437a-5bd1-ae12-357aa541e880",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "775d0396-1706-500d-b1b8-6d9e9c4dc8cf",
+          "version": 1
+        }
+      ],
+      "actor_uid": "8640a0b9-d96e-5b1b-bad9-f19739cfd72b",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "4c154529-d978-57fe-b17e-0c14b54c0a99",
+      "data": {
+        "archive_uids": [],
+        "evidence": [
+          {
+            "uid": "ba263571-78a6-5650-9b25-f6865ef9bd1c",
+            "url": "https://example.org/architecture",
+            "locator": "Абзац 1",
+            "role": "primary",
+            "access": "full"
+          }
+        ],
+        "claims": [
+          {
+            "uid": "c912bdb1-8905-59ae-af4d-3bcc87546b18",
+            "text": "Бюро сообщило об открытии здания",
+            "evidence_uids": [
+              "ba263571-78a6-5650-9b25-f6865ef9bd1c"
+            ]
+          }
+        ],
+        "gaps": [],
+        "questions": [],
+        "spent_kopecks": 0
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 6,
+      "uid": "8a395dcd-8636-517e-b49c-f9dc806d6087",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "31a71957-437a-5bd1-ae12-357aa541e880",
+          "version": 1
+        }
+      ],
+      "actor_uid": "e3b77a75-5bfc-5b86-83b6-8a056c064e16",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "f9742553-1533-587d-b5ff-5ce0f54d4600",
+      "data": {
+        "outcome": "write",
+        "angle": "Что установлено по доступному источнику",
+        "opinion": null,
+        "claims": [
+          "c912bdb1-8905-59ae-af4d-3bcc87546b18"
+        ],
+        "notes": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 7,
+      "uid": "8c8a4a91-b9bd-587c-b90e-e5684e707559",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "31a71957-437a-5bd1-ae12-357aa541e880",
+          "version": 1
+        },
+        {
+          "uid": "8a395dcd-8636-517e-b49c-f9dc806d6087",
+          "version": 1
+        }
+      ],
+      "actor_uid": "e3b77a75-5bfc-5b86-83b6-8a056c064e16",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "584766f0-4511-50af-af5a-446bea21471d",
+      "data": {
+        "entity_uid": 1002,
+        "revision_uid": "36dc850d-0cba-5eb0-b2db-3fc57b25d27d",
+        "title": "Бюро сообщило об открытии здания",
+        "media_uids": [],
+        "link_uids": [],
+        "verify": "passed",
+        "review": "approved",
+        "reviewer_uid": "e3b77a75-5bfc-5b86-83b6-8a056c064e16"
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 8,
+      "uid": "7fe98635-30ce-5f26-bb31-87f5ce94c155",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "8c8a4a91-b9bd-587c-b90e-e5684e707559",
+          "version": 1
+        }
+      ],
+      "actor_uid": "e3b77a75-5bfc-5b86-83b6-8a056c064e16",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "a9971ad7-90cb-58e2-8c4d-4f923c322440",
+      "data": {
+        "entity_uid": 1002,
+        "revision_uid": "36dc850d-0cba-5eb0-b2db-3fc57b25d27d",
+        "slot_at": "2026-11-28T18:00:00+03:00",
+        "status": "scheduled",
+        "published_revision_uid": null
+      }
+    }
+  ],
+  [
+    {
+      "schema_version": 1,
+      "step": 1,
+      "uid": "56098c83-df38-5695-b27d-e181d20fd68c",
+      "version": 1,
+      "inputs": [],
+      "actor_uid": "6b263a0b-c355-5e04-b1d6-74fb4bf9fe59",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "67a7be0b-1591-5f44-a3fc-fbaf460de8cb",
+      "data": {
+        "source_uid": "1a8571f7-cb77-5dc5-a4b6-726be2fd4df1",
+        "url": "https://example.org/science",
+        "text": "В аннотации описан метод измерения",
+        "published_at": null,
+        "received_at": "2026-11-28T14:00:00Z",
+        "sha256": "df6e421ac2c47ddc9063b8bb0c38c4c7716248c441dfb4ce27665ecde999707b",
+        "access": "abstract_only",
+        "media": [],
+        "urls": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 2,
+      "uid": "5bd6c449-a1cb-5689-b9f0-91a7562ef09e",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "56098c83-df38-5695-b27d-e181d20fd68c",
+          "version": 1
+        }
+      ],
+      "actor_uid": "6b263a0b-c355-5e04-b1d6-74fb4bf9fe59",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "362aac52-5d4f-5b44-813f-38882b817b94",
+      "data": {
+        "category_uid": "a3d47d57-d5e8-5adc-86c9-0b6a53b42a9a",
+        "event": "В аннотации описан метод измерения",
+        "event_date": null,
+        "source_role": "primary",
+        "entity_uids": [],
+        "doi": null,
+        "version_kind": "journal",
+        "science": {
+          "shelf": "Архитектурная наука и технологии",
+          "issn": null,
+          "license": null,
+          "is_oa": null
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 3,
+      "uid": "2fa99e1e-293f-5cfc-a35b-72ea588f91cd",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "5bd6c449-a1cb-5689-b9f0-91a7562ef09e",
+          "version": 1
+        }
+      ],
+      "actor_uid": "6b263a0b-c355-5e04-b1d6-74fb4bf9fe59",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "041ad8c9-3b36-578f-97b8-f5567a28a5d9",
+      "data": {
+        "category_uid": "a3d47d57-d5e8-5adc-86c9-0b6a53b42a9a",
+        "summary": "В аннотации описан метод измерения",
+        "raw": [
+          {
+            "uid": "5bd6c449-a1cb-5689-b9f0-91a7562ef09e",
+            "version": 1
+          }
+        ],
+        "rejected": [],
+        "published": [],
+        "operation": "group",
+        "supersedes": [],
+        "arguments": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 4,
+      "uid": "00bca6d4-3f6c-53ec-9375-3c7d636a97fd",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "2fa99e1e-293f-5cfc-a35b-72ea588f91cd",
+          "version": 1
+        }
+      ],
+      "actor_uid": "8eae5e13-7474-5b17-8193-167688d23f3e",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "20ad82db-91cd-59d5-8842-1841f9c493ee",
+      "data": {
+        "action": "dossier",
+        "reason": "Первичное сообщение",
+        "revisit_when": null,
+        "votes": [],
+        "to_catalog": false,
+        "evidence_snapshot": [
+          "В аннотации описан метод измерения"
+        ],
+        "budget_kopecks": 0
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 5,
+      "uid": "612732df-fe4c-5d87-bd72-910c2877621f",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "00bca6d4-3f6c-53ec-9375-3c7d636a97fd",
+          "version": 1
+        }
+      ],
+      "actor_uid": "6b263a0b-c355-5e04-b1d6-74fb4bf9fe59",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "f11dc373-08f3-5ac5-a3eb-8ed72ecde833",
+      "data": {
+        "archive_uids": [],
+        "evidence": [
+          {
+            "uid": "d1a3afbc-5450-564e-8236-b67d7c6cba11",
+            "url": "https://example.org/science",
+            "locator": "Абзац 1",
+            "role": "primary",
+            "access": "abstract_only"
+          }
+        ],
+        "claims": [
+          {
+            "uid": "bf4addb0-90a2-584f-a1bf-70f059edd160",
+            "text": "В аннотации описан метод измерения",
+            "evidence_uids": [
+              "d1a3afbc-5450-564e-8236-b67d7c6cba11"
+            ]
+          }
+        ],
+        "gaps": [
+          "Не указан размер выборки"
+        ],
+        "questions": [],
+        "spent_kopecks": 0
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 6,
+      "uid": "97c44345-3f1f-5b17-8f75-026158316d7f",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "612732df-fe4c-5d87-bd72-910c2877621f",
+          "version": 1
+        }
+      ],
+      "actor_uid": "8eae5e13-7474-5b17-8193-167688d23f3e",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "55abf2bc-a20c-5e7e-9245-64763310e156",
+      "data": {
+        "outcome": "write",
+        "angle": "Что установлено по доступному источнику",
+        "opinion": null,
+        "claims": [
+          "bf4addb0-90a2-584f-a1bf-70f059edd160"
+        ],
+        "notes": []
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 7,
+      "uid": "9cdc27fc-3d22-57ac-ac14-6af83b84d313",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "612732df-fe4c-5d87-bd72-910c2877621f",
+          "version": 1
+        },
+        {
+          "uid": "97c44345-3f1f-5b17-8f75-026158316d7f",
+          "version": 1
+        }
+      ],
+      "actor_uid": "8eae5e13-7474-5b17-8193-167688d23f3e",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "2cbc4258-04d2-52da-93a9-b115654c4c1f",
+      "data": {
+        "entity_uid": 1001,
+        "revision_uid": "19563a37-8f1b-5058-9229-47d61853cbc3",
+        "title": "В аннотации описан метод измерения",
+        "media_uids": [],
+        "link_uids": [],
+        "verify": "passed",
+        "review": "approved",
+        "reviewer_uid": "8eae5e13-7474-5b17-8193-167688d23f3e"
+      }
+    },
+    {
+      "schema_version": 1,
+      "step": 8,
+      "uid": "764896cf-527c-5cc0-a9df-457fd34ad2ae",
+      "version": 1,
+      "inputs": [
+        {
+          "uid": "9cdc27fc-3d22-57ac-ac14-6af83b84d313",
+          "version": 1
+        }
+      ],
+      "actor_uid": "8eae5e13-7474-5b17-8193-167688d23f3e",
+      "at": "2026-11-28T14:00:00Z",
+      "operation_uid": "9eabb64d-08d9-5f5d-956c-5cb06ea52e46",
+      "data": {
+        "entity_uid": 1001,
+        "revision_uid": "19563a37-8f1b-5058-9229-47d61853cbc3",
+        "slot_at": "2026-11-28T18:00:00+03:00",
+        "status": "scheduled",
+        "published_revision_uid": null
+      }
+    }
+  ]
+]

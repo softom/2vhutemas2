@@ -1126,6 +1126,13 @@ function Preview({ storyKey, ov }: { storyKey: string; ov: RobotOverview }) {
         <p className="hint">Откроется редактор записи: можно дописать абзац и сохранить правки без перегенерации. Ниже показана версия робота; актуальный текст — в редакторе записи.</p>
       </div> : <p className="hint">Редактор текста станет доступен после создания черновика записи. <button type="button" className="ghost" onClick={() => api.robotPrepared(storyKey).then(setRec).catch(e => setErr(e.message))}>Проверить готовность черновика</button></p>}
 
+      {q && rec.review_required && rec.publication !== "вышла" && <div className="block">
+        <p>{rec.publication_error || (rec.sync_pending ? "Ожидается обновление черновика." : "Проверьте текст и иллюстрации в карточке записи перед выпуском.")}</p>
+        <button type="button" onClick={() => api.robotPrepared(storyKey).then(setRec).catch(e => setErr(e.message))}>Обновить версию</button>
+        {rec.review_revision_id && (!rec.sync_pending || rec.publication_error) && <button type="button" onClick={() =>
+          api.robotQueue({action:"approve", story_key:storyKey, revision_id:rec.review_revision_id, generation_id:rec.generation_id, keep_manual:Boolean(rec.sync_pending)})
+            .then(() => setSent("Редакция утверждена")).catch(e => setErr(e.message))}>{rec.sync_pending ? "Оставить и утвердить авторский черновик" : "Утвердить просмотренную редакцию"}</button>}
+      </div>}
       {rec.cover?.chosen && (
         <figure>
           <div style={{ maxWidth: 720 }}><CoverImage file={rec.cover.chosen} caption="Обложка новости" /></div>

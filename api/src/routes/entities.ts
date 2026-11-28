@@ -591,12 +591,20 @@ entities.post("/:id/publish", async (c: Context<AppEnv>) => {
   const principal = requirePermission(c.get("principal"), "publish");
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) throw new ApiError("not_found", "Запись не найдена");
-  const input = await c.req.json<{ revision_id?: string; note?: string }>()
-    .catch(() => ({} as { revision_id?: string; note?: string }));
+  const input = await c.req.json<{ revision_id?: string; require_current?: boolean; note?: string }>()
+    .catch(() => ({} as { revision_id?: string; require_current?: boolean; note?: string }));
 
-  const result = await transaction(principal.contributorId, (tx) =>
-    publishOwnerRevision(tx, { kind: "entity", id }, input.revision_id,
-                         principal.contributorId, input.note ?? null));
+  const result = await transaction(principal.contributorId, async (tx) => {
+    if (input.require_current) {
+      const [row] = await tx`select working_revision_id,published_revision_id,status from app.entities where id=${id} for update`;
+      if (!input.revision_id || row?.working_revision_id !== input.revision_id || row.status === "archived")
+        throw new ApiError("version_conflict", "Редакция изменилась или снята со стека");
+      if (row.published_revision_id === input.revision_id)
+        return {published_revision_id: input.revision_id, status: "published"};
+    }
+    return publishOwnerRevision(tx, { kind: "entity", id }, input.revision_id,
+                                principal.contributorId, input.note ?? null);
+  });
 
   // Поисковику сообщаем только о том, что действительно стало публичным.
   const rows = await sql<{ slug: string }>`
@@ -625,6 +633,28 @@ entities.post("/:id/unpublish", async (c: Context<AppEnv>) => {
   return c.json({ entity_id: id, ...result });
 });
 
+export async function changeArchiveStatus(tx: Tx,id: number,contributorId: string,action: "archive" | "restore",baseRevision?: string,draftOnly=false) {
+  // Match the lock order used by the editor.
+  const material = await tx`select id from app.materials where entity_id=${id} for update`;
+  const rows = await tx`select status,published_revision_id,working_revision_id from app.entities where id=${id} for update`;
+  if (!rows.length || !material.length) throw new ApiError("not_found", "Запись не найдена");
+  const current = rows[0];
+  if (draftOnly && (current.status === "published" || rows[0].published_revision_id))
+    throw new ApiError("version_conflict", "Новость уже опубликована");
+  if (draftOnly && action === "archive" && current.status === "archived") return {id,status:"archived",revision_id:current.working_revision_id};
+  if (!draftOnly && (!baseRevision || baseRevision !== current.working_revision_id))
+    throw new ApiError("version_conflict", "Запись изменилась. Откройте её заново перед удалением или восстановлением.");
+  if ((action === "restore") !== (current.status === "archived"))
+    throw new ApiError("duplicate", action === "restore" ? "Запись не в корзине" : "Запись уже в корзине");
+  const status = action === "archive" ? "archived" : "draft";
+  await tx`update app.entities set status=${status},published_revision_id=null where id=${id}`;
+  const revision_id = await saveRevision(tx,id,contributorId,
+    action === "archive" ? "Удалено в корзину" : "Восстановлено из корзины в черновик",action);
+  const saved = await tx`select snapshot->'body_json' as body from app.revisions where id=${revision_id}`;
+  await saveRefs(tx,revision_id,saved[0].body);
+  return {id,status,revision_id};
+}
+
 // Reversible removal with optimistic locking; never deletes content or links.
 for (const action of ["archive", "restore"] as const) {
   entities.post(`/:id/${action}`, async (c: Context<AppEnv>) => {
@@ -633,22 +663,7 @@ for (const action of ["archive", "restore"] as const) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError("not_found", "Запись не найдена");
     const input = await c.req.json<{base_revision_id?: string}>();
     return c.json(await transaction(principal.contributorId, async tx => {
-      // Match the lock order used by the editor.
-      const material = await tx`select id from app.materials where entity_id=${id} for update`;
-      const rows = await tx`select status,working_revision_id from app.entities where id=${id} for update`;
-      if (!rows.length || !material.length) throw new ApiError("not_found", "Запись не найдена");
-      const current = rows[0];
-      if (!input.base_revision_id || input.base_revision_id !== current.working_revision_id)
-        throw new ApiError("version_conflict", "Запись изменилась. Откройте её заново перед удалением или восстановлением.");
-      if ((action === "restore") !== (current.status === "archived"))
-        throw new ApiError("duplicate", action === "restore" ? "Запись не в корзине" : "Запись уже в корзине");
-      const status = action === "archive" ? "archived" : "draft";
-      await tx`update app.entities set status=${status},published_revision_id=null where id=${id}`;
-      const revision_id = await saveRevision(tx,id,principal.contributorId,
-        action === "archive" ? "Удалено в корзину" : "Восстановлено из корзины в черновик",action);
-      const saved = await tx`select snapshot->'body_json' as body from app.revisions where id=${revision_id}`;
-      await saveRefs(tx,revision_id,saved[0].body);
-      return {id,status,revision_id};
+      return changeArchiveStatus(tx,id,principal.contributorId,action,input.base_revision_id);
     }));
   });
 }
