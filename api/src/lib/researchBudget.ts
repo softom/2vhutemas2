@@ -36,7 +36,10 @@ export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth
   const source_number=sources.indexOf(s)+1;
   for(let i=0;i<parts.length;){
    let last=i;
-   while(last+1<parts.length&&!parts[last][0].includes('\n'))last++;
+   // Flattened HTML can turn a whole article into a paragraph. Rank bounded
+   // sentence groups so a match near the end survives the per-source cap.
+   while(last+1<parts.length&&!parts[last][0].includes('\n')&&
+    (!style||depth!=='max'||parts[last+1].index!+parts[last+1][0].length-parts[i].index!<=3000))last++;
    let paragraphScore=-1;
    for(let j=i;j<=last;j++){
     const key=parts[j][0].toLowerCase(), score=terms.filter(term=>key.includes(term)).length;
