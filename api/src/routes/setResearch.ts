@@ -1,3 +1,4 @@
+import {readConstructionYear} from '../lib/dataLayer.ts';
 import {axisCoverage} from '../lib/axisCoverage.ts';
 import {AXES,resolveConcept} from '../lib/classificationValidation.ts';
 import {saveRevision} from '../lib/records.ts';
@@ -108,7 +109,7 @@ setResearch.post('/:id/:action',async c=>{
   const [context]=action==='collect'&&set.code==='style_solutions'?await tx<any>`select
    (select x.title_ru from app.links l join app.link_roles r on r.id=l.role_id join app.entities x on x.id=case when l.from_entity_id=${id} then l.to_entity_id else l.from_entity_id end where ${id} in(l.from_entity_id,l.to_entity_id) and l.status<>'archived' and x.status<>'archived' and r.code in ('architect','author') order by (r.code='architect') desc,l.is_primary desc,l.id limit 1) architect,
    (select city.text_value from app.indicators i join app.indicator_values v on v.indicator_id=i.id join app.indicators place on place.entity_id=v.entity_value_id join app.indicator_values city on city.indicator_id=place.id join app.parameters p on p.id=city.parameter_id where i.entity_id=${id} and i.is_current and place.is_current and p.code='settlement' order by i.sort_order,v.sort_order,city.id limit 1) city`: [];
-  return {prior,title:entity.title_ru,identity:{...context,aliases:set.code==='style_solutions'&&review?.key===identityKey(entity)?review.aliases:[],title_ru:entity.title_ru,title_en:entity.title_en,title_original:entity.title_original,original_language:entity.original_language},sources:data.sources,state,revision};
+  return {prior,title:entity.title_ru,identity:{...context,year:context?await readConstructionYear(id,true):undefined,aliases:set.code==='style_solutions'&&review?.key===identityKey(entity)?review.aliases:[],title_ru:entity.title_ru,title_en:entity.title_en,title_original:entity.title_original,original_language:entity.original_language},sources:data.sources,state,revision};
  });}catch(e){active.delete(id);journals.delete(id);throw e;}
  void(async()=>{
   let result:any;const progress=(value:ResearchProgress)=>{
@@ -122,7 +123,7 @@ setResearch.post('/:id/:action',async c=>{
     if(!changed.length)throw Error('Исследование уже заменено');
    });
   };
-  try{result=action==='collect'?await gather(prepared.identity,set,prepared.sources,caller,progress,depth):await analyzeSet(prepared.title,set,prepared.sources,caller,progress,[prepared.identity.title_ru,prepared.identity.title_en,prepared.identity.title_original,...prepared.identity.aliases],prepared.state.depth,prepared.prior,checkpoint);}
+  try{result=action==='collect'?await gather(prepared.identity,set,prepared.sources,caller,progress,depth,prepared.state.results?.[set.id]):await analyzeSet(prepared.title,set,prepared.sources,caller,progress,[prepared.identity.title_ru,prepared.identity.title_en,prepared.identity.title_original,...prepared.identity.aliases],prepared.state.depth,prepared.prior,checkpoint);}
   catch(e){result={error:String(e).slice(0,500)};log('error',caller.requestId,'Исследование набора не завершено',{entity_id:id,error:String(e)});}
   for(const warning of result.warnings||[])addLog(id,caller.requestId,warning,'warning');
   addLog(id,caller.requestId,result.error?'Задание завершилось ошибкой: '+result.error:action!=='collect'?`Анализ завершён: получено ${result.received||0}, принято ${result.proposals?.length||0}, отклонено ${result.rejected||0}, ошибок частей ${result.failed_parts||0}`:`Сбор завершён: источников ${result.sources?.length||0}, полученных текстов ${result.sources?.filter((s:any)=>s.source_text).length||0}`,result.error?'error':'info');

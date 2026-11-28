@@ -7,6 +7,14 @@ export const presets={
 };
 export type Depth=keyof typeof presets;
 const nameKey=(s:string)=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').split(' ').filter(w=>w&&!['de','del','la','el','los','las','the','of','and','и','в','на'].includes(w)).join(' ');
+export function objectNameMatcher(names:string[]){
+ const variants=[...new Set(names.filter(Boolean).map(nameKey).filter(k=>k.length>=3))].map(k=>k.split(' '));
+ return (raw:string)=>{
+  if(!variants.length)return true;
+  const text=nameKey(raw), words=new Set(text.split(' '));
+  return variants.some(v=>v.every(w=>/\p{Script=Han}/u.test(w)?text.includes(w):words.has(w)));
+ };
+}
 export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth="medium"){
  const style=set.code==='style_solutions';
  const preset=presets[depth];
@@ -15,15 +23,8 @@ export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth
  const terms=[...new Set<string>((set.search_profiles||[]).flatMap((p:any)=>p.topic_terms||[]))].map(s=>s.toLocaleLowerCase());
  const external=sources.filter(s=>!isExcludedResearchRow(s));
  const usable=external.filter(s=>!!(s.source_text||s.source_excerpt));
- const keys=[...new Set(names.filter(Boolean).map(nameKey).filter(k=>k.length>=3))];
- const variants=keys.map(key=>key.split(' '));
- const relevant=variants.length?usable.filter(source=>{
-  const text=nameKey([source.source_title,source.source_excerpt,source.source_text].filter(Boolean).join(' '));
-  const words=new Set(text.split(' '));
-  return variants.some(variant=>variant.every(word=>
-   /\p{Script=Han}/u.test(word)?text.includes(word):words.has(word)
-  ));
- }):usable;
+ const matchesObject=objectNameMatcher(names);
+ const relevant=usable.filter(s=>matchesObject([s.source_title,s.source_excerpt,s.source_text].filter(Boolean).join(' ')));
  const chunkSize=set.code==='style_solutions'?40000:30000;
  const limit=Math.min(maxChars,maxCalls*chunkSize);
  const inputChars=relevant.reduce((sum,s)=>sum+String(s.source_text||s.source_excerpt).length,0);

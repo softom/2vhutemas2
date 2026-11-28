@@ -18,7 +18,7 @@ async function bounded(response:Response,max=2000000):Promise<string>{
 const plain=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&(?:nbsp|lt|gt);/g,' ').replace(/\s+/g,' ').trim();
 const source=(url:string,title:string,excerpt:string,provider:string,evidence:'snippet'|'provided'='snippet'):ResearchSource=>({id:crypto.randomUUID(),url:researchUrl(url),title:plain(title).slice(0,500),excerpt:plain(excerpt).slice(0,5000),provider,evidence});
 export async function researchCatalog(){return await classificationCatalog(sql,false,true);}
-export async function collectResearch(d:any,caller:Caller,topic='архитектура стиль конструкция',options?:{query:string;language:string;searchType:string}){
+export async function collectResearch(d:any,caller:Caller,topic='архитектура стиль конструкция',options?:{query:string;language:string;searchType:string;deferSourceLimit?:boolean}){
  const sources:ResearchSource[]=[],warnings:string[]=[];
  for(const s of [...(d.sketch.sources||[]),...(d.sources||[])])if(s.url){try{sources.push(source(s.url,s.title||s.url,s.description||'','dossier','provided'));}catch{warnings.push('Пропущена некорректная ссылка досье');}}
  const title=d.sketch.title;const query=options?.query||title+' '+topic;
@@ -59,7 +59,7 @@ export async function collectResearch(d:any,caller:Caller,topic='архитек�
   s.observations=[{query:s.provider.startsWith('Wikipedia')?title:query,language:s.provider.startsWith('Wikipedia')?s.provider.split(' ').at(-1)!:options?.language||'ru',provider:s.provider}];
   const existing=unique.get(key);if(existing)existing.observations!.push(...s.observations);else unique.set(key,s);
  }
- return {sources:[...unique.values()].slice(0,50),warnings};
+ return {sources:options?.deferSourceLimit?[...unique.values()]:[...unique.values()].slice(0,50),warnings};
 }
 export async function runResearch(d:any,caller:Caller,job:string){
  if(!config.search.apiKey)throw new ApiError('unavailable','Поисковая модель не настроена');

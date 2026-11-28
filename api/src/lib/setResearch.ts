@@ -1,3 +1,5 @@
+import {criticalSource,firstStyleSources} from './styleSourceQuota.ts';
+import {expandStyleQueries} from './expandStyleQueries.ts';
 import {axisCoverage} from './axisCoverage.ts';
 import {canonicalZones} from './attributionZones.ts';
 import type {Depth} from './researchBudget.ts';
@@ -67,25 +69,43 @@ export function publicSourceUrl(raw:string){
  if(!/^[a-z0-9.-]+$/i.test(u.hostname)||!u.hostname.includes('.')||/^(?:\d+\.){3}\d+$/.test(u.hostname)||/\.(localhost|local|internal|lan|test|invalid)$/i.test(u.hostname))throw new Error('Непубличный адрес');
  return u.href;
 }
-export async function gather(identity:SearchIdentity|string,set:Row,previous:Row[],caller:Caller,onProgress:Progress=noProgress,depth:Depth="medium"){
+export async function gather(identity:SearchIdentity|string,set:Row,previous:Row[],caller:Caller,onProgress:Progress=noProgress,depth:Depth="medium", priorResult?:Row){
  const name=typeof identity==='string'?{title_ru:identity}:identity;
- const queries=researchQueries(name,set as any,depth);
- const sourceLimit=depth==='max'&&set.code==='style_solutions'?Math.max(100,previous.filter(r=>!isExcludedResearchRow(r)).length+24):100;
+ const style=set.code==='style_solutions';
+ const existing=previous.filter(r=>!isExcludedResearchRow(r));
+ const supplement=style&&depth==='max'&&existing.length>0;
+ const initial=style&&!supplement;
+ let queries=researchQueries(name,set as any,depth);
  const rows=structuredClone(previous),warnings:string[]=[];
+ if(supplement){
+  const proposals=priorResult?.task_id===set.task.id?priorResult?.proposals||[]:[];
+  const axes=axisCoverage(proposals,set.task).deficient_axes;
+  if(!axes.length)return {sources:rows,warnings:['Пороги достигнуты по всем четырём осям.']};
+  const start=Date.now();
+  const expanded=await expandStyleQueries(name,axes,proposals.map((p:Row)=>p.title).filter(Boolean));
+  recordAiRequest({caller,model:expanded.model,purpose:'search_answer',status:'ok',usage:expanded.usage,durationMs:Date.now()-start,output:JSON.stringify({kind:'style-query-expansion',axes,queries:expanded.queries})});
+  queries=expanded.queries;
+ }
+ const sourceLimit=supplement?existing.length+25:100;
+ const candidates:Row[]=[];
+ const byUrl=new Map(rows.map(r=>[r.source_url,r]));
  for(const [index,plan] of queries.entries()){
   onProgress({phase:`Поиск (${plan.language}): ${plan.query}`,done:index,total:queries.length});
-  const result=await collectResearch({sketch:{title:plan.title,sources:[]},sources:[]},caller,'',plan);warnings.push(...result.warnings);
+  const result=await collectResearch({sketch:{title:plan.title,sources:[]},sources:[]},caller,'',{...plan,deferSourceLimit:initial});warnings.push(...result.warnings);
   for(const s of result.sources){
    if(isOwnResearchSource(s.url))continue;
    const url=new URL(s.url);url.hash='';const address=url.href.replace(/\/$/,'');
-   let row=rows.find(r=>r.source_url===address);
-   if(!row){if(rows.filter(r=>!isExcludedResearchRow(r)).length>=sourceLimit)continue;row={source_uid:crypto.randomUUID(),source_url:address,source_title:s.title,source_excerpt:s.excerpt,source_provider:s.provider,source_sets:'[]',source_queries:'[]',source_status:'Ожидает получения',source_text:'',source_fetched:''};rows.push(row);}
+   let row=byUrl.get(address);
+   if(!row){if(!initial&&existing.length+candidates.length>=sourceLimit)continue;row={source_uid:crypto.randomUUID(),source_url:address,source_title:s.title,source_excerpt:s.excerpt,source_provider:s.provider,source_sets:'[]',source_queries:'[]',source_status:'Ожидает получения',source_text:'',source_fetched:''};candidates.push(row);byUrl.set(address,row);}
    row.source_sets=JSON.stringify([...new Set([...JSON.parse(row.source_sets||'[]'),set.id])]);
    row.source_queries=JSON.stringify([...new Set([...JSON.parse(row.source_queries||'[]'),plan.query])]);
    const observations=JSON.parse(row.source_observations||'[]');for(const item of s.observations||[{query:plan.query,language:plan.language,provider:s.provider}])observations.push({id:crypto.randomUUID(),set_id:set.id,...item,title:s.title,excerpt:s.excerpt,at:new Date().toISOString()});row.source_observations=JSON.stringify(observations);
    row.source_excerpt=s.excerpt||row.source_excerpt;row.source_title=s.title||row.source_title;
   }
  }
+ const selected=initial?firstStyleSources(candidates,existing,[name.title_ru,name.title_en||"",name.title_original||"",...name.aliases||[]]):candidates;
+ rows.push(...selected);
+ if(initial)warnings.push(`Первый сбор: источников ${existing.length+selected.length}, критики и OpenAlex ${[...existing,...selected].filter(criticalSource).length}; зарезервировано 18 мест из 50.`);
  for(const row of rows)if(isExcludedResearchRow(row))row.source_status=SELF_SOURCE_STATUS;
  const pending=rows.filter(r=>!r.source_text&&!isExcludedResearchRow(r)).slice(0,100);let cursor=0,completed=0;
  onProgress({phase:'Получение текстов страниц',done:0,total:pending.length});

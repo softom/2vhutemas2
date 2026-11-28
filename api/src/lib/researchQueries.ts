@@ -24,6 +24,8 @@ export function researchQueries(identity:SearchIdentity,set:{title_ru:string;cod
   prioritized.push({title:name,query,language,searchType:language==='ru'?'SEARCH_TYPE_RU':'SEARCH_TYPE_COM'});
  }
  add(title+' архитектурный стиль композиция фасад');
+ add(title+' архитектурная критика интервью');
+ if(identity.title_en&&!/[А-Яа-яЁё]/.test(identity.title_en))add(identity.title_en+' architecture critical review interview','en',identity.title_en);
  for(const alias of (identity.aliases||[]).slice(0,2))add(alias,/[А-Яа-яЁё]/.test(alias)?'ru':'und',alias);
  if(identity.architect||identity.city)add([title,identity.architect,identity.city,'архитектура'].filter(Boolean).join(' '));
  if(depth==='max'){
