@@ -1,5 +1,5 @@
 import type { Contract } from "./SlotProperties";
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type PointerEvent, type DragEvent } from "react";
 import { request } from "../api";
 import type { Layout, Slot } from "./PageEditor";
 
@@ -29,6 +29,26 @@ export function PlacementBoard({layout,widgets,selected,busy,liveTarget,first,la
   const [hover,setHover] = useState<Cell | null>(null);
   const [message,setMessage] = useState("");
   const [dragging,setDragging] = useState(false);
+  const press = useRef<{id:number; x:number; y:number; moved:boolean} | null>(null);
+  const suppressClick = useRef(false);
+  const [pointer,setPointer] = useState<{x:number;y:number} | null>(null);
+  function pointerCell(event: PointerEvent<HTMLButtonElement>) {
+    const grid=event.currentTarget.closest(".pe-grid");
+    const node=document.elementsFromPoint(event.clientX,event.clientY).find(el=>
+      el.hasAttribute("data-drop-row") && el.parentElement===grid) as HTMLElement | undefined;
+    return node ? {row:Number(node.dataset.dropRow),col:Number(node.dataset.dropCol)} : null;
+  }
+  function finishPointer(event: PointerEvent<HTMLButtonElement>, commit:boolean) {
+    const gesture=press.current;
+    if (!gesture || gesture.id!==event.pointerId) return;
+    press.current=null;
+    if (!gesture.moved) return;
+    suppressClick.current=true;
+    const cell=commit ? pointerCell(event) : null;
+    setPointer(null); setDragging(false); setHover(null);
+    if (cell) void place(cell);
+    setSource(null);
+  }
   const saving = useRef(false);
   const editable = !!layout && (!layout.assigned || !!liveTarget) && !busy;
   const columns = layout?.grid_columns ?? 4;
@@ -111,15 +131,32 @@ export function PlacementBoard({layout,widgets,selected,busy,liveTarget,first,la
         {layout?.slots.map(s=>{
           const w=widgets.find(w=>w.id===s.widget_id);
           return <button type="button" key={s.id} className="pe-slot" data-slot-id={s.id}
-            draggable={editable && !!w?.widths.length}
-            onDragStart={e=>{if(w){setDragging(true);drag(e,w,s);}}}
-            onDragEnd={()=>{setDragging(false);setHover(null);setSource(null);}}
-            aria-pressed={selected===s.id} style={{gridColumn:`${s.column_start}/span ${s.column_span}`,
+            onPointerDown={e=>{
+              suppressClick.current=false;
+              if (!editable || !w?.widths.length || !e.isPrimary || e.button!==0) return;
+              press.current={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={e=>{
+              const gesture=press.current;
+              if (!gesture || gesture.id!==e.pointerId || !w) return;
+              if (!gesture.moved) {
+                if (Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<4) return;
+                gesture.moved=true; setDragging(true); pick(w,s);
+              }
+              setPointer({x:e.clientX,y:e.clientY}); setHover(pointerCell(e));
+            }}
+            onPointerUp={e=>finishPointer(e,true)}
+            onLostPointerCapture={e=>finishPointer(e,false)}
+            onPointerCancel={e=>finishPointer(e,false)}
+            aria-pressed={selected===s.id} style={{touchAction:"none",userSelect:"none",cursor:editable ? "grab" : undefined,gridColumn:`${s.column_start}/span ${s.column_span}`,
               gridRow:`${rows.indexOf(s.row_start)+2}/span ${s.row_span}`}}
-            onClick={()=>{if(source)void place({row:s.row_start,col:s.column_start});else onSelect(s.id);}}>
+            onClick={e=>{if(suppressClick.current && e.detail){suppressClick.current=false;return;}if(source)void place({row:s.row_start,col:s.column_start});else onSelect(s.id);}}>
             {editable && !!w?.widths.length && <span className="drag-handle" aria-hidden="true">⠿</span>}{s.widget_name ?? w?.name}{s.id===first && <small>Начало повтора</small>}{s.id===last && <small>Конец повтора</small>}<small>Ширина {s.column_span} · порядок {s.sort_order}</small></button>;
         })}
       </div>
+      {pointer && source && <span aria-hidden="true" style={{position:"fixed",left:pointer.x+12,top:pointer.y+12,
+        pointerEvents:"none",zIndex:1000,background:"var(--paper)",padding:".4rem .7rem",border:"1px solid currentColor"}}>{source.widget.name}</span>}
       {!busy && !layout?.slots.length && <p>Слотов пока нет.</p>}
     </section>
   </>;
