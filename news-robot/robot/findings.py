@@ -8,12 +8,13 @@ from datetime import datetime, timezone
 from itertools import islice
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
-from uuid import UUID, NAMESPACE_URL, uuid5, uuid4
+from uuid import UUID, uuid5, uuid4
 
 import yaml
 from bs4 import BeautifulSoup
 
-from . import feeds, openalex
+from . import feeds, openalex, pilot
+from .signals import DIGEST, doi
 from .fetch import Fetcher
 
 JOURNALS = {
@@ -116,6 +117,20 @@ def feed_samples(fetcher, source):
         text = content or item.summary
         full = bool(content and source.get("full_text"))
         html = BeautifulSoup(item.content_html or item.summary_html or "", "html.parser")
+        metadata = {"title": item.title, "author": item.author, "images": item.images}
+        own_doi = next((value for value in map(doi, item.identifiers) if value), None)
+        if own_doi:
+            metadata["doi"] = own_doi
+        if DIGEST.search(item.title):
+            entries = []
+            for heading in html.select("h2, h3, li"):
+                anchor = heading.select_one("a[href]")
+                if anchor:
+                    title = anchor.get_text(" ", strip=True)
+                    links = http_urls([anchor.get("href")], item.url)
+                    if len(title) >= 12 and links:
+                        entries.append({"title": title, "url": links[0]})
+            metadata["digest_entries"] = entries
         yield dict(
             url=item.url,
             text=text,
@@ -123,7 +138,7 @@ def feed_samples(fetcher, source):
             access=("full" if full else "abstract_only") if text else "unavailable",
             media=[im.get("url") for im in item.images] + [im.get("src") for im in html.select("img[src]")],
             urls=[a.get("href") for a in html.select("a[href]")],
-            metadata={"title": item.title, "author": item.author, "images": item.images},
+            metadata=metadata,
         )
 
 
@@ -169,7 +184,7 @@ def collect(root, channel, actor_uid, limit=100, store=None):
     if limit < 1:
         raise ValueError("Лимит должен быть положительным")
     actor_uid = UUID(str(actor_uid))
-    source_uid = uuid5(NAMESPACE_URL, "https://2vhutemas.ru/news/sources/" + channel)
+    source_uid = pilot.source_uid(channel)
     fetcher = Fetcher()
     try:
         if channel.startswith("openalex:"):

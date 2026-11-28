@@ -86,11 +86,13 @@ class Item:
     republished_from: str | None = None
 
     summary_html: str | None = None
+    identifiers: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d.pop("content_html")
         d.pop("summary_html")
+        d.pop("identifiers")
         return d
 
 
@@ -167,6 +169,8 @@ def parse(source: dict, body: bytes, headers: dict[str, str], *, finding: bool =
             title=title,
             summary=summary if finding else summary[:1200],
             summary_html=entry.get("summary") if finding else None,
+            identifiers=[value for field in ("doi", "prism_doi", "dc_identifier", "id")
+                         if isinstance((value := entry.get(field)), str)] if finding else [],
             published=_published(entry),
             author=entry.get("author"),
             content_html=content_html,

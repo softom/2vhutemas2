@@ -1,0 +1,319 @@
+"""Шаги 2–3. Один атомарный снимок хранит версии, корпуса и ручные решения."""
+
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import tempfile
+from uuid import UUID, uuid4
+
+from . import corpora, pilot
+from .signals import day, extract, interpret, ref, uid
+
+
+@contextmanager
+def transaction(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "stage2.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        path = folder / "stage2.json"
+        state = corpora.read(
+            path,
+            {
+                "format": 1,
+                "signals": {},
+                "stories": {},
+                "memory": {},
+                "pins": {},
+                "commands": {},
+                "active": {},
+            },
+        )
+        if state["format"] != 1:
+            raise ValueError("Неизвестная версия хранилища этапа 2")
+        yield state
+        name = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", dir=folder, delete=False) as tmp:
+                name = tmp.name
+                json.dump(state, tmp, ensure_ascii=False, separators=(",", ":"))
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(name, path)
+        finally:
+            if name:
+                Path(name).unlink(missing_ok=True)
+
+
+def version(store, key, body, actor, step, op=None):
+    versions = store.setdefault(key, [])
+    if versions and all(versions[-1][k] == v for k, v in body.items()):
+        return versions[-1]
+    row = dict(
+        uid=key,
+        version=len(versions) + 1,
+        actor_uid=actor,
+        at=datetime.now(timezone.utc).isoformat(),
+        operation_uid=op or str(uuid4()),
+        **body
+    )
+    if step:
+        row.update(schema_version=1, step=step)
+    versions.append(row)
+    return row
+
+
+def latest_findings(folder):
+    for d in sorted(folder.iterdir()):
+        if not d.is_dir():
+            continue
+        versions = [int(p.name) for p in d.iterdir() if p.name.isdecimal()]
+        if not versions:
+            continue
+        path = d / str(max(versions))
+        yield json.loads((path / "finding.json").read_text(encoding="utf8")), json.loads(
+            (path / "source.json").read_text(encoding="utf8")
+        )
+
+
+def active_members(state):
+    return {member: key for key, members in state["active"].items() for member in members}
+
+
+def consolidate(state, actor, operation=None):
+    items = state["evidence"]
+    previous = active_members(state)
+    prior_refs = {g: ref(s[-1]) for g, s in state["stories"].items()}
+    groups = defaultdict(list)
+    index = corpora.Index(items)
+    assigned = {}
+    # Preserve established story UIDs; a new publication cannot rename the earlier story.
+    for key in sorted(items, key=lambda k: (k not in previous, k)):
+        if key in state["pins"]:
+            group = state["pins"][key]
+        else:
+            group = previous.get(key, uid("story", key))
+            for other, _ in index.matches(items[key]):
+                if other not in assigned or other in state["pins"]:
+                    continue
+                target = assigned[other]
+                if all(corpora.compare(items[key], items[m]) for m in groups[target]):
+                    group = target
+                    break
+            if groups[group] and not all(corpora.compare(items[key], items[m]) for m in groups[group]):
+                group = uid("regroup", key)
+        groups[group].append(key)
+        assigned[key] = group
+
+    for group, members in groups.items():
+        members.sort()
+        inputs = [ref(state["signals"][k][-1]) for k in members]
+        lead = min(
+            members,
+            key=lambda k: (
+                items[k]["role"] != "primary",
+                {"full": 0, "abstract_only": 1, "unavailable": 2}[items[k]["access"]],
+                items[k].get("version_kind") == "preprint",
+                not items[k].get("doi"),
+                k,
+            ),
+        )
+        history = state["stories"].get(group, [])
+        last = history[-1] if history else {}
+        reasons = set()
+        hits = {corpus: set() for corpus in ("raw", "rejected", "published")}
+        for key in members:
+            for corpus, matches in state["matches"][key].items():
+                for target, reason in matches:
+                    hits[corpus].add(target)
+                    reasons.add((corpus, reason))
+        if len(members) > 1:
+            reasons.add(
+                (
+                    "raw",
+                    (
+                        "ручное объединение"
+                        if any(k in state["pins"] for k in members)
+                        else "совпадение сигналов"
+                    ),
+                )
+            )
+        parents = sorted({previous[k] for k in members if k in previous and previous[k] != group})
+        action = operation["action"] if operation and group in operation["affected"] else "group"
+        olddata = last.get("data", {})
+        data = dict(
+            category_uid=items[lead]["category"],
+            summary=items[lead]["title"],
+            arguments=[
+                {"uid": uid("argument", group, c, r), "text": c + ": " + r} for c, r in sorted(reasons)
+            ],
+        )
+        for c, keys in hits.items():
+            refs = {k: ref(state["memory"][k][-1]) for k in sorted(keys)}
+            if c == "raw":
+                refs.update({r["uid"]: r for r in inputs})
+            data[c] = [refs[k] for k in sorted(refs)]
+        changed = any(olddata.get(k) != v for k, v in data.items()) or last.get("inputs") != inputs
+        manual = operation and group in operation["affected"]
+        if not changed and not manual:
+            continue
+        data.update(operation=action, supersedes=[prior_refs[p] for p in parents])
+        if last:
+            data["supersedes"].append(ref(last))
+        version(
+            state["stories"],
+            group,
+            dict(inputs=inputs, data=data),
+            actor,
+            3,
+            operation["id"] if manual else None,
+        )
+    state["active"] = dict(groups)
+
+
+def run(folder, findings, legacy, site, actor, today=None, llm=None):
+    actor = str(UUID(str(actor)))
+    today = today or datetime.now(timezone.utc).date()
+    if not findings.is_dir():
+        raise ValueError("Сначала выполните сбор Находок пилота")
+    # Read source inputs while holding the lock so a stale run cannot overwrite a newer build.
+    with transaction(folder) as s:
+        tables = {c: {} for c in ("raw", "rejected", "published")}
+        for corpus, key, row in corpora.legacy_rows(legacy, site):
+            if corpus == "rejected" and not row.get("sources") and key in s["memory"]:
+                row["sources"] = s["memory"][key][-1]["snapshot"].get("sources", [])
+            version(s["memory"], key, dict(corpus=corpus, snapshot=row), actor, None)
+            tables[corpus][key] = corpora.evidence(row)
+        # A decision snapshot survives pool cleanup, including its source addresses.
+        for key, versions in s["memory"].items():
+            r = versions[-1]
+            if r["corpus"] == "rejected":
+                tables["rejected"][key] = corpora.evidence(r["snapshot"])
+        indices = {k: corpora.Index(rows) for k, rows in tables.items()}
+        items = {}
+        pending = {}
+        matches = {}
+        skipped = defaultdict(int)
+        for finding, meta in latest_findings(findings):
+            interpretation = None
+            if llm and finding["data"]["source_uid"] in pilot.BY_UID:
+                cache = s.setdefault("interpretations", {})
+                cache_key = uid("prompt-v1", llm.model, finding["uid"], finding["version"])
+                if cache_key not in cache:
+                    cache[cache_key] = interpret(finding, meta, llm)
+                interpretation = cache[cache_key]
+            rows, reason = extract(finding, meta, interpretation)
+            if reason:
+                skipped[reason] += 1
+            for key, data, e in rows:
+                pending[key] = (data, ref(finding))
+                published = day(e["date"])
+                if data["category_uid"] == pilot.SCI and published and (today - published).days >= 45:
+                    skipped["science_outside_45d"] += 1
+                    continue
+                items[key] = e
+
+        # Derivatives citing a specific primary signal retain both independent inputs.
+        primary = {u for e in items.values() if e["role"] == "primary" for u in e["urls"]}
+        for key, e in items.items():
+            if e["role"] == "unknown" and primary.intersection(e["cites"]):
+                linked = [
+                    p
+                    for p in items.values()
+                    if p["role"] == "primary" and set(p["urls"]).intersection(e["cites"])
+                ]
+                if any(corpora.compare(e, p) for p in linked):
+                    e["role"] = "reprint"
+            if e["role"] == "reprint":
+                e["primary_refs"] = sorted(primary.intersection(e["cites"]))
+            pending[key][0]["source_role"] = e["role"]
+            matches[key] = {k: idx.matches(e, published=k == "published") for k, idx in indices.items()}
+        for key, (data, source_ref) in pending.items():
+            version(s["signals"], key, dict(data=data, inputs=[source_ref]), actor, 2)
+        primary_by_url = defaultdict(list)
+        for key, e in items.items():
+            if e["role"] == "primary":
+                for address in e["urls"]:
+                    primary_by_url[address].append(ref(s["signals"][key][-1]))
+        for e in items.values():
+            e["primary_signals"] = [
+                r for address in e.get("primary_refs", []) for r in primary_by_url[address]
+            ]
+        science = {k: e for k, e in items.items() if e["category"] == pilot.SCI}
+        index = corpora.Index(science)
+        s["review_pairs"] = [
+            [ref(s["signals"][key][-1]), ref(s["signals"][other][-1])]
+            for key, e in science.items()
+            for other, _ in index.matches(e, review=True)
+            if key < other and not corpora.compare(e, science[other])
+        ]
+        s.update(evidence=items, matches=matches)
+        consolidate(s, actor)
+        return dict(
+            signals=len(s["signals"]),
+            active_signals=len(items),
+            stories=len(s["active"]),
+            corpus_sizes={k: len(v) for k, v in tables.items()},
+            skipped=dict(skipped),
+            corpus_hits={k: sum(bool(m[k]) for m in matches.values()) for k in tables},
+        )
+
+
+def edit(folder, actor, action, story, expected, members, other=None, other_version=None, operation_id=None):
+    actor = str(UUID(str(actor)))
+    op = str(UUID(str(operation_id))) if operation_id else str(uuid4())
+    request = dict(
+        action=action,
+        story=story,
+        expected=expected,
+        members=sorted(set(members)),
+        other=other,
+        other_version=other_version,
+        actor=actor,
+    )
+    with transaction(folder) as s:
+        prior = s["commands"].get(op)
+        if prior:
+            if prior["request"] != request:
+                raise ValueError("UID команды уже занят")
+            return prior["result"]
+
+        def current(k, v):
+            if k not in s["active"] or s["stories"][k][-1]["version"] != v:
+                raise ValueError("История изменилась: перечитайте UID и версию")
+            return set(s["active"][k])
+
+        source = current(story, expected)
+        if action == "merge":
+            if story == other or members:
+                raise ValueError("Нужны две разные истории")
+            selected = current(other, other_version)
+            categories = {s["evidence"][m]["category"] for m in source | selected}
+            if len(categories) > 1:
+                raise ValueError("Категории историй различаются")
+            target = story
+        elif action in ("split", "detach"):
+            selected = set(members)
+            if not selected or not selected < source or (action == "detach" and len(selected) != 1):
+                raise ValueError("Нужно собственное непустое подмножество сигналов истории")
+            target = uid("manual-story", op)
+        else:
+            raise ValueError("Неизвестная команда")
+        for m in source:
+            s["pins"][m] = story
+        for m in selected:
+            s["pins"][m] = target
+        consolidate(s, actor, {"action": action, "affected": {story, target}, "id": op})
+        result = ref(s["stories"][target][-1])
+        s["commands"][op] = {"request": request, "result": result}
+        return result

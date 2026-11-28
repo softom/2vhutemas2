@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from uuid import uuid4
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -252,11 +253,72 @@ def main() -> int:
     ap.add_argument("--actor-uid", default=os.environ.get("NEWS_ROBOT_ACTOR_UID"), help="UID исполнителя шага 1")
     ap.add_argument("--finding-limit", type=int, default=100)
     ap.add_argument("--finding-store", type=Path, help="Каталог версий (по умолчанию .state/findings)")
+    ap.add_argument("--signal-llm", action="store_true", help="Извлечь события и сравнимые переводы штатной моделью")
+    ap.add_argument("--signals", action="store_true", help="Шаги 2–3 по последним версиям Находок")
+    ap.add_argument("--stage2-dir", type=Path, default=ROOT / ".state" / "stage2")
+    ap.add_argument("--legacy-state", type=Path, default=ROOT / ".state")
+    ap.add_argument("--published-snapshot", type=Path, help="Копия каталога опубликованных новостей (JSON)")
+    ap.add_argument("--story-list", action="store_true", help="UID, версии и состав активных историй")
+    ap.add_argument("--story-action", choices=("merge","split","detach"))
+    ap.add_argument("--story-uid")
+    ap.add_argument("--story-version", type=int)
+    ap.add_argument("--member-uid", action="append", default=[])
+    ap.add_argument("--other-story")
+    ap.add_argument("--other-version", type=int)
+    ap.add_argument("--operation-uid")
     args = ap.parse_args()
+    if args.story_list:
+        import json
+        from robot import corpora
+        state=corpora.read(args.stage2_dir/"stage2.json",{})
+        rows=[]
+        for key,members in state.get("active",{}).items():
+            if args.story_uid and key!=args.story_uid:
+                continue
+            current=state["stories"][key][-1]
+            rows.append({"uid":key,"version":current["version"],"summary":current["data"]["summary"],
+                         "signals":[{"uid":m,"event":state["evidence"][m]["title"]} for m in members],
+                         "rejected":current["data"]["rejected"],"published":current["data"]["published"]})
+        print(json.dumps({"stories":rows,"review_pairs":state.get("review_pairs",[])},ensure_ascii=False))
+        return 0
+    if args.signals or args.story_action:
+        import json
+        from robot import consolidate, corpora
+        if not args.actor_uid:
+            ap.error("Требуется UID исполнителя")
+        if args.story_action:
+            result = consolidate.edit(args.stage2_dir,args.actor_uid,args.story_action,args.story_uid,
+                                      args.story_version,args.member_uid,args.other_story,args.other_version,args.operation_uid)
+        else:
+            site = (json.loads(args.published_snapshot.read_text(encoding="utf8")) if args.published_snapshot else
+                    corpora.public_news(os.environ.get("NEWS_API_BASE","http://api:8000/api/v1")))
+            llm = None
+            if args.signal_llm:
+                cfg = pipeline.load_config()
+                llm = LLM(cfg.get("news.llm.base_url") or "https://api.polza.ai/api/v1",
+                          args.model or os.environ.get("NEWS_LLM_MODEL") or cfg.get("news.llm.model"),
+                          cfg.get("news.llm.api_key_env") or "POLZA_API_KEY", args.stage2_dir / "llm" / str(uuid4()),
+                          token_limit=300_000, extra=pipeline.llm_extra(cfg))
+                if not llm.live:
+                    ap.error("Для --signal-llm требуется настроенная модель и ключ")
+            result = consolidate.run(args.stage2_dir,args.finding_store or ROOT/".state"/"findings",
+                                     args.legacy_state,site,args.actor_uid,llm=llm)
+        print(json.dumps(result,ensure_ascii=False))
+        return 0
     if args.findings:
         from robot.findings import collect
         if not args.actor_uid:
             ap.error("Укажите --actor-uid или NEWS_ROBOT_ACTOR_UID")
+        if args.findings == "approved":
+            from robot.pilot import CHANNELS
+            failed = False
+            for channel in CHANNELS:
+                try:
+                    print(channel, collect(ROOT, channel, args.actor_uid, args.finding_limit, args.finding_store))
+                except Exception as error:
+                    print(channel, type(error).__name__, file=sys.stderr)
+                    failed = True
+            return int(failed)
         print(collect(ROOT, args.findings, args.actor_uid, args.finding_limit, args.finding_store))
         return 0
 
