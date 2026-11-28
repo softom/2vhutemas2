@@ -118,7 +118,7 @@ export async function gather(identity:SearchIdentity|string,set:Row,previous:Row
  const pending=(supplement?selected:rows).filter(r=>!r.source_text&&!isExcludedResearchRow(r)).slice(0,100);let cursor=0,completed=0;
  onProgress({phase:'Получение текстов страниц',done:0,total:pending.length});
  await Promise.all(Array.from({length:4},async()=>{while(cursor<pending.length){const row=pending[cursor++];const at=new Date().toISOString();let observation:any;
-  let timer:number|undefined;
+  let timer:ReturnType<typeof setTimeout>|undefined;
   try{const result=await Promise.race([retrieveText(row.source_url),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Истекло время загрузки страницы')),45000);})]);row.source_text=result.text;row.source_status=result.quality==='partial'?'Получен частичный текст (лимит длины)':'Текст страницы получен';row.source_fetched=at;
    observation={kind:'retrieval',at,...result,text:undefined,chars:result.text.length,sha256:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(result.text)))).map(b=>b.toString(16).padStart(2,'0')).join('')};
   }catch(e){row.source_status='Ошибка получения: '+reason(e);observation={kind:'retrieval',at,quality:'snippet',error:reason(e)};}

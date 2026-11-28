@@ -131,11 +131,14 @@ dialog.widget-dialog::backdrop {
   display: flex; flex-wrap: wrap; align-items: flex-start; gap: .3rem 1.1rem;
   margin: .1rem 0 .2rem;
 }
+/* Подпись оси — над плашками: плашки получают всю ширину слота и не
+   расталкивают подпись на вторую строку. */
 .style-analysis .style-tier1-item {
-  display: flex; align-items: flex-start; gap: .45rem; min-width: 0; max-width: 100%;
+  display: flex; flex-direction: column; align-items: flex-start; gap: .1rem;
+  min-width: 0; max-width: 100%;
 }
 .style-analysis .style-tier1-title {
-  flex: none; margin: .15rem 0 0; font-size: .72rem; font-weight: 600; line-height: 1.25;
+  flex: none; margin: .05rem 0 0; font-size: .72rem; font-weight: 600; line-height: 1.25;
   letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
 }
 .style-analysis .style-plates {
@@ -153,47 +156,56 @@ dialog.widget-dialog::backdrop {
   color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 
-/* Легенда кольца: знак, ссылка, доля — в одну строку, длинное имя обрезается
-   (полное имя — в подсказке и в раскрытом профиле). */
+/* Легенда кольца: знак, ссылка, доля. Название понятия — всегда целиком:
+   технические термины обрезать нельзя (решение пользователя 28.11.2026),
+   поэтому текст переносится по словам. Пункты идут сплошным потоком: длина
+   названий разная, и отдельная строка на каждый пункт съедала бы высоту
+   впустую. */
 .style-analysis .style-legend {
-  display: flex; flex-direction: column; gap: .12rem; min-width: 0;
-  list-style: none; margin: 0; padding: 0;
+  display: block; min-width: 0; list-style: none; margin: 0; padding: 0; width: 100%;
+  font-size: .78rem; line-height: 1.3;
 }
 .style-analysis .style-legend-item {
-  display: flex; align-items: center; gap: .3rem; min-width: 0;
-  font-size: .78rem; line-height: 1.2;
+  display: inline; min-width: 0; box-decoration-break: clone;
+}
+.style-analysis .style-legend-item + .style-legend-item::before {
+  content: "·"; color: var(--muted); margin-inline: .35rem;
 }
 .style-analysis .style-legend-item .concept-icon { vertical-align: middle; }
 .style-analysis .style-legend-link {
-  color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text); min-width: 0; overflow-wrap: anywhere;
 }
 .style-analysis .style-legend-share {
-  margin-inline-start: auto; color: var(--muted);
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
+  margin-inline-start: .3rem;
 }
 
-/* Ярус 2: два кольца рядом в две колонки (перенос — @container, 2.12). */
+/* Ярус 2: два ряда — сначала методы, затем признаки. В каждом ряду диаграмма
+   стоит слева фиксированной шириной, а список — во всю оставшуюся ширину
+   слота. Названия понятий не обрезаются никогда (решение пользователя
+   28.11.2026): место экономится компоновкой, а не усечением текста. */
 .style-analysis .style-tier2 {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .5rem 1rem; margin: .25rem 0;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: .5rem; margin: .25rem 0;
 }
 .style-analysis .style-chart { min-width: 0; }
 .style-analysis .style-chart-title {
   margin: 0 0 .15rem; font-size: .72rem; font-weight: 600; line-height: 1.25;
   letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
 }
+/* Диаграмма слева, список справа: текст получает максимум ширины, а значит
+   переносится по минимуму строк. */
 .style-analysis .style-chart-body {
-  display: flex; align-items: flex-start; gap: .6rem; min-width: 0;
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  align-items: start; gap: .1rem .7rem; min-width: 0;
 }
 .style-analysis .style-chart .chart-ring { width: 96px; height: 96px; flex: none; }
 /* Кольцо признаков несёт меньше сведений, чем кольцо методов: оно меньше. */
 .style-analysis .style-chart-traits .chart-ring { width: 72px; height: 72px; }
 
-/* Кольцо признаков: слои здания — строкой над кольцом, чипы признаков —
-   рядом с кольцом; девять названий в колонке не помещаются. */
-.style-analysis .style-chart-side {
-  display: flex; flex-direction: column; gap: .3rem; min-width: 0; flex: 1 1 auto;
-}
+/* Кольцо признаков: слои здания — строкой над кольцом, признаки — сплошным
+   потоком под кольцом. Названия признаков показываются целиком: технический
+   термин обрезать нельзя (решение пользователя 28.11.2026). */
 .style-analysis .style-layers {
   display: flex; flex-wrap: wrap; gap: .1rem .55rem; list-style: none; margin: 0 0 .2rem; padding: 0;
   font-size: .72rem; line-height: 1.3;
@@ -207,19 +219,21 @@ dialog.widget-dialog::backdrop {
 }
 .style-analysis .style-layer-count { color: var(--text); font-variant-numeric: tabular-nums; }
 .style-analysis .style-traits {
-  display: flex; flex-wrap: wrap; gap: .18rem; list-style: none; margin: 0; padding: 0;
+  display: block; min-width: 0; list-style: none; margin: 0; padding: 0; width: 100%;
+  font-size: .72rem; line-height: 1.35;
 }
+/* Признак — «плашка» без рамки: заливка слоя и знак помечают слой, а текст
+   переносится по словам и не обрезается. */
 .style-analysis .style-trait-chip {
-  display: inline-flex; align-items: center; gap: .22rem; max-width: 100%;
-  padding: .05rem .32rem .05rem .24rem; border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, var(--concept-color, var(--axis-color, #327965)) 30%, var(--line));
-  background: color-mix(in srgb, var(--concept-color, var(--axis-color, #327965)) 6%, var(--surface));
-  font-size: .72rem; line-height: 1.1;
+  display: inline; box-decoration-break: clone; margin-inline-end: .16rem;
+  padding: 0 .25rem; border-radius: var(--radius);
+  background: color-mix(in srgb, var(--concept-color, var(--axis-color, #327965)) 9%, var(--surface));
 }
 .style-analysis .style-trait-chip .concept-icon { vertical-align: middle; }
+/* Название признака — целиком: технический термин обрезать нельзя
+   (решение пользователя 28.11.2026). */
 .style-analysis .style-trait-link {
-  color: var(--text); min-width: 0; max-width: 5rem;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text); min-width: 0; overflow-wrap: anywhere;
 }
 
 /* Оспаривание: штрихованный маркер в легенде и отдельная строка для понятий
@@ -405,12 +419,9 @@ dialog.widget-dialog::backdrop {
   border-inline-start: 2px solid var(--line); font-size: .86rem;
 }
 
-/* 2.12. Адаптация к ширине слота (Р27; ТЗ 28.11.2026): в слоте шире 32rem
-   кольца методов и признаков стоят рядом, в узком — в одну колонку; кольцо
-   и легенда не переполняют слот. */
-@container style-analysis (max-width: 31.99rem) {
-  .style-analysis .style-tier2 { grid-template-columns: minmax(0, 1fr); }
-}
+/* 2.12. Адаптация к ширине слота (Р27; ТЗ 28.11.2026): ярус 2 — два ряда
+   (методы, признаки), в каждом диаграмма слева, список справа; при узком
+   слоте уменьшаются кольца и кегль, но названия не обрезаются. */
 @container style-analysis (max-width: 26rem) {
   .style-analysis .style-summary-foot { gap: .5rem .7rem; }
   .style-analysis .style-plate { font-size: .8rem; padding: .1rem .42rem .1rem .3rem; }
@@ -424,23 +435,14 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-score strong { flex-basis: 100%; white-space: normal; }
   .style-analysis .chart-ring { width: 84px; height: 84px; }
   .style-analysis .style-chart-traits .chart-ring { width: 72px; height: 72px; }
-  .style-analysis .style-trait-link { max-width: 3.5rem; }
 }
 
 /* 2.13. Вариант сводки с радарными схемами (сравнение 28.11.2026): профиль
-   читается по лучам, поэтому легенда уходит под диаграмму, а сама схема
-   становится крупнее — знаки с долями по периферии иначе не читаются. */
-.style-analysis[data-chart-style="radar"] .style-chart-body {
-  flex-direction: column; align-items: center; gap: .3rem;
-}
+   читается по лучам, а схема крупнее — знаки с долями по периферии иначе не
+   читаются. Список названий — под схемой, во всю ширину колонки. */
 .style-analysis[data-chart-style="radar"] .style-chart .chart-radar {
   width: 190px; height: 190px; flex: none;
 }
-.style-analysis[data-chart-style="radar"] .style-chart[data-axis="form_method"] .style-legend {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .12rem .7rem; width: 100%;
-}
-.style-analysis[data-chart-style="radar"] .style-traits { justify-content: center; }
 
 /* 2.14. Раскладка карточки: свёрнутый виджет не растягивает боковую колонку. */@media (min-width: 1001px) {
   .public-card > [data-sidebar-stack]:has(.style-analysis:not([open])) {

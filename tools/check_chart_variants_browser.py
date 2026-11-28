@@ -100,6 +100,17 @@ async def measure(page, index: int = 0) -> dict:
         const widget = document.querySelectorAll('.style-analysis')[index];
         const summary = widget.querySelector('.style-summary');
         const chart = widget.querySelector('.chart-ring, .chart-radar');
+        const names = [...widget.querySelectorAll(
+            '.style-legend-link, .style-trait-link, .style-plate-link')];
+        const box = widget.getBoundingClientRect();
+        const clipped = names.filter((el) => {
+            const rects = el.getClientRects();
+            if (!rects.length) return false;
+            const last = rects[rects.length - 1];
+            return last.right > box.right + 1 || last.left < box.left - 1;
+        }).length;
+        const ellipsis = names.filter((el) =>
+            getComputedStyle(el).textOverflow === 'ellipsis').length;
         return {
             summary: Math.round(summary.getBoundingClientRect().height),
             widget: Math.round(widget.getBoundingClientRect().width),
@@ -111,6 +122,9 @@ async def measure(page, index: int = 0) -> dict:
             legend: widget.querySelectorAll('.style-legend-item').length,
             plates: widget.querySelectorAll('.style-plate').length,
             chips: widget.querySelectorAll('.style-trait-chip').length,
+            names: names.length,
+            clipped: clipped,
+            ellipsis: ellipsis,
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
     }""", index)
@@ -141,17 +155,21 @@ async def main() -> int:
                     print(json.dumps({"вариант": style, "слот": width, **info}, ensure_ascii=False))
                     if info["overflow"] > 0:
                         problems.append(f"{style} @ {width}: переполнение {info['overflow']} px")
+                    if info["clipped"] or info["ellipsis"]:
+                        problems.append(
+                            f"{style} @ {width}: названия обрезаны ({info['clipped']} обрезано, "
+                            f"{info['ellipsis']} с многоточием)")
                     if style == "rings":
                         if info["rings"] != 2:
                             problems.append(f"rings @ {width}: колец {info['rings']}")
                     else:
                         if info["radars"] != 2 or info["axes"] < 8:
                             problems.append(f"{style} @ {width}: радаров {info['radars']}, осей {info['axes']}")
-                if width == 660:
-                    await page.screenshot(path=str(CACHE / "variants-compare.png"), full_page=True)
-                    for index, (style, title) in enumerate(VARIANTS):
-                        widget = page.locator(".style-analysis").nth(index)
-                        await widget.screenshot(path=str(CACHE / f"variant-{style}.png"))
+                suffix = "" if width == 660 else f"-{width}"
+                await page.screenshot(path=str(CACHE / f"variants-compare{suffix}.png"), full_page=True)
+                for index, (style, title) in enumerate(VARIANTS):
+                    widget = page.locator(".style-analysis").nth(index)
+                    await widget.screenshot(path=str(CACHE / f"variant-{style}{suffix}.png"))
                 if errors:
                     problems.append(f"{width}: ошибки в консоли — {errors[:3]}")
                 await page.close()

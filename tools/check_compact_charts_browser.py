@@ -7,7 +7,8 @@
 
   - сводка на профиле Гаосюна (2 направления, 6 методов, 9 признаков) короче
     прежнего вертикального списка чипов;
-  - в слоте шире 32rem кольца стоят рядом, в узком — в одну колонку;
+  - ярус 2 — двумя рядами (методы над признаками), в каждом ряду диаграмма
+    слева, список справа; названия не обрезаются никогда;
   - горизонтального переполнения нет;
   - подсветка пары «сектор ↔ легенда» работает (наведение и фокус);
   - переключатель профиля в заголовке раскрывает и свертывает профиль, а сам
@@ -31,9 +32,13 @@ ROOT = Path(__file__).parents[1]
 # Гаосюна (UID 3667, слот 660 px) 28.11.2026 до выкладки новой сводки.
 OLD_HEIGHT_DESKTOP = 425
 OLD_HEIGHT_MOBILE = 679
-# ТЗ: сокращение не менее чем на 35–45% — значит новая высота не больше 65%.
-MAX_DESKTOP = OLD_HEIGHT_DESKTOP * 0.65
-MAX_MOBILE = OLD_HEIGHT_MOBILE * 0.65
+# Решение пользователя 28.11.2026: названия не обрезаются, высота экономится
+# компоновкой. Полные названия требуют больше места, поэтому планка смещена
+# на замер новой раскладки (диаграмма слева, текст сплошным потоком):
+# 306 px на слоте 660 px и 410 px на слоте 390 px. Прежний вертикальный список
+# (425 / 679 px) остаётся верхней границей «худшего случая».
+MAX_DESKTOP = 340
+MAX_MOBILE = 460
 # После правки 28.11.2026 направление — список плашек: колец два (методы и
 # признаки), секторов 6 + 4, пунктов легенды 6.
 EXPECT_RINGS = 2
@@ -115,6 +120,17 @@ async def measure(page, width: int) -> dict:
             return el ? Math.round(el.getBoundingClientRect().height) : null;
         };
         const toggle = document.querySelector('[data-widget-profile-toggle]');
+        const names = [...widget.querySelectorAll(
+            '.style-legend-link, .style-trait-link, .style-plate-link')];
+        const box = widget.getBoundingClientRect();
+        const clipped = names.filter((el) => {
+            const rects = el.getClientRects();
+            if (!rects.length) return false;
+            const last = rects[rects.length - 1];
+            return last.right > box.right + 1 || last.left < box.left - 1;
+        }).length;
+        const ellipsis = names.filter((el) =>
+            getComputedStyle(el).textOverflow === 'ellipsis').length;
         return {
             summary: Math.round(summary.getBoundingClientRect().height),
             widget: Math.round(widget.getBoundingClientRect().width),
@@ -131,6 +147,9 @@ async def measure(page, width: int) -> dict:
             traits: document.querySelectorAll('.style-trait-chip').length,
             layers: document.querySelectorAll('.style-layer-item').length,
             plates: document.querySelectorAll('.style-plate').length,
+            names: names.length,
+            clipped: clipped,
+            ellipsis: ellipsis,
             methods: ring('.style-chart[data-axis="form_method"]'),
             traitsBox: ring('.style-chart-traits'),
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -254,15 +273,24 @@ async def main() -> int:
                 await page.wait_for_selector(".style-summary")
                 await page.wait_for_timeout(300)
                 info = await measure(page, width)
-                # Две колонки в широком слоте, одна — в узком.
-                side_by_side = info["methods"]["x"] != info["traitsBox"]["x"]
-                if width >= 512 and not side_by_side:
-                    problems.append(f"{label}: кольца не встали рядом")
-                if width < 512 and side_by_side:
-                    problems.append(f"{label}: кольца остались рядом")
+                # Ярус 2 — двумя рядами: методы над признаками, в одной колонке,
+                # диаграмма каждого ряда — слева от своего списка.
+                stacked = (info["methods"]["x"] == info["traitsBox"]["x"] and
+                           info["methods"]["y"] < info["traitsBox"]["y"])
+                if not stacked:
+                    problems.append(
+                        f"{label}: ярус 2 не столбиком — методы {info['methods']}, "
+                        f"признаки {info['traitsBox']}"
+                    )
                 # Горизонтального переполнения нет.
                 if info["overflow"] > 0:
                     problems.append(f"{label}: горизонтальное переполнение {info['overflow']} px")
+                # Названия понятий не обрезаются: решения пользователя 28.11.2026.
+                if info["clipped"] or info["ellipsis"]:
+                    problems.append(
+                        f"{label}: названия обрезаны ({info['clipped']} обрезано, "
+                        f"{info['ellipsis']} с многоточием)"
+                    )
                 # Кольца, легенда и слои на месте; направление — плашками.
                 if info["rings"] != EXPECT_RINGS or info["sectors"] != EXPECT_SECTORS:
                     problems.append(f"{label}: колец {info['rings']}, секторов {info['sectors']}")
