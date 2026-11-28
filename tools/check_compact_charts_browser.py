@@ -42,6 +42,7 @@ MAX_MOBILE = 460
 # После правки 28.11.2026 направление — список плашек: колец два (методы и
 # признаки), секторов 6 + 4, пунктов легенды 6.
 EXPECT_RINGS = 2
+EXPECT_RADARS = 2
 EXPECT_SECTORS = 10
 EXPECT_LEGEND = 6
 EXPECT_TRAITS = 9
@@ -142,7 +143,17 @@ async def measure(page, width: int) -> dict:
             traitsBlock: h('.style-chart-traits .style-chart-body'),
             traitsChips: h('.style-chart-traits .style-traits'),
             rings: document.querySelectorAll('.chart-ring').length,
+            radars: document.querySelectorAll('.chart-radar').length,
             sectors: document.querySelectorAll('.chart-ring-sector').length,
+            visibleFigure: (() => {
+                const figure = document.querySelector('.style-chart-figure');
+                if (!figure) return '';
+                return figure.querySelector('.chart-radar') &&
+                    getComputedStyle(figure.querySelector('.chart-radar')).display !== 'none'
+                    ? 'radar'
+                    : 'ring';
+            })(),
+            switches: document.querySelectorAll('.style-chart-choice').length,
             legend: document.querySelectorAll('.style-legend-item').length,
             traits: document.querySelectorAll('.style-trait-chip').length,
             layers: document.querySelectorAll('.style-layer-item').length,
@@ -208,6 +219,39 @@ async def check_toggle(page, label: str) -> list[str]:
     return problems
 
 
+async def check_chart_switch(page, label: str) -> list[str]:
+    """Переключатель вида схемы: радар показывается по клику, кольцо — обратно."""
+    problems: list[str] = []
+    await page.click('.style-chart-choice[data-style-chart="radar"] + label')
+    await page.wait_for_timeout(200)
+    radar = await page.evaluate("""() => {
+        const figure = document.querySelector('.style-chart-figure');
+        const radarEl = figure?.querySelector('.chart-radar');
+        const ringEl = figure?.querySelector('.chart-ring');
+        return {
+            checked: document.querySelector('.style-chart-choice[data-style-chart="radar"]')?.checked ?? false,
+            radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
+            ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+        };
+    }""")
+    if not (radar["checked"] and radar["radar"] and not radar["ring"]):
+        problems.append(f"{label}: переключение на радар не сработало — {radar}")
+    await page.click('.style-chart-choice[data-style-chart="rings"] + label')
+    await page.wait_for_timeout(200)
+    back = await page.evaluate("""() => {
+        const figure = document.querySelector('.style-chart-figure');
+        const radarEl = figure?.querySelector('.chart-radar');
+        const ringEl = figure?.querySelector('.chart-ring');
+        return {
+            radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
+            ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+        };
+    }""")
+    if back["radar"] or not back["ring"]:
+        problems.append(f"{label}: переключение обратно на кольца не сработало — {back}")
+    return problems
+
+
 async def check_without_client(browser, widget: str, label: str) -> list[str]:
     """Без клиента: переключателя нет, профиль открывается родной подписью."""
     problems: list[str] = []
@@ -225,6 +269,7 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
                 toggleHidden: Boolean(toggle) && getComputedStyle(toggle).display === 'none',
                 nativeVisible: Boolean(native) && getComputedStyle(native).display !== 'none',
                 rings: document.querySelectorAll('.chart-ring').length,
+                radars: document.querySelectorAll('.chart-radar').length,
                 sectors: document.querySelectorAll('.chart-ring-sector').length,
                 titles: document.querySelectorAll('.chart-ring-sector title').length,
                 links: document.querySelectorAll('.style-analysis a').length,
@@ -237,8 +282,24 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
             problems.append(f"{label}: родная подпись профиля скрыта без клиента")
         if info["rings"] != EXPECT_RINGS or info["sectors"] != EXPECT_SECTORS:
             problems.append(f"{label}: без клиента колец {info['rings']}, секторов {info['sectors']}")
+        if info["radars"] != EXPECT_RADARS:
+            problems.append(f"{label}: без клиента радаров {info['radars']}")
         if info["titles"] != EXPECT_SECTORS:
             problems.append(f"{label}: без клиента у секторов нет подписей — {info['titles']}")
+        # Схема переключается и без клиента: состояние держит сам CSS.
+        await page.click('.style-chart-choice[data-style-chart="radar"] + label')
+        await page.wait_for_timeout(150)
+        switched = await page.evaluate("""() => {
+            const figure = document.querySelector('.style-chart-figure');
+            const radarEl = figure?.querySelector('.chart-radar');
+            const ringEl = figure?.querySelector('.chart-ring');
+            return {
+                radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
+                ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+            };
+        }""")
+        if not switched["radar"] or switched["ring"]:
+            problems.append(f"{label}: без клиента схема не переключается — {switched}")
         # Родная подпись раскрывает профиль — без клиента это единственный путь.
         await page.click("[data-widget-profile] > summary")
         await page.wait_for_timeout(150)
@@ -294,6 +355,13 @@ async def main() -> int:
                 # Кольца, легенда и слои на месте; направление — плашками.
                 if info["rings"] != EXPECT_RINGS or info["sectors"] != EXPECT_SECTORS:
                     problems.append(f"{label}: колец {info['rings']}, секторов {info['sectors']}")
+                # Обе схемы в разметке, переключатель — два радио с пиктограммами.
+                if info["radars"] != EXPECT_RADARS:
+                    problems.append(f"{label}: радаров {info['radars']}")
+                if info["switches"] != 2:
+                    problems.append(f"{label}: переключателей схемы {info['switches']}")
+                if info["visibleFigure"] != "ring":
+                    problems.append(f"{label}: по умолчанию видна не схема колец — {info['visibleFigure']}")
                 if info["legend"] != EXPECT_LEGEND or info["traits"] != EXPECT_TRAITS or info["layers"] != EXPECT_LAYERS:
                     problems.append(
                         f"{label}: легенда {info['legend']}, признаков {info['traits']}, слоёв {info['layers']}"
@@ -312,6 +380,8 @@ async def main() -> int:
                     )
                 # Переключатель профиля: раскрывает и свертывает.
                 problems.extend(await check_toggle(page, label))
+                # Переключатель вида схемы: радар и обратно кольца.
+                problems.extend(await check_chart_switch(page, label))
                 # Подсветка пары «сектор ↔ легенда»: легенда подсвечивает сектор.
                 await page.hover('.style-legend-item[data-chart-key="concept-3347"] .style-legend-link')
                 await page.wait_for_timeout(120)

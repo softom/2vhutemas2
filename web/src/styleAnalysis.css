@@ -199,6 +199,14 @@ dialog.widget-dialog::backdrop {
   display: grid; grid-template-columns: auto minmax(0, 1fr);
   align-items: start; gap: .1rem .7rem; min-width: 0;
 }
+/* В ячейке диаграммы лежат обе схемы — кольцо и радар: видно ту, что выбрана
+   переключателем в заголовке. */
+.style-analysis .style-chart-figure { min-width: 0; }
+.style-analysis .style-chart-figure > .chart-radar { display: none; }
+.style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
+  .style-chart-figure > .chart-ring { display: none; }
+.style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
+  .style-chart-figure > .chart-radar { display: block; }
 .style-analysis .style-chart .chart-ring { width: 96px; height: 96px; flex: none; }
 /* Кольцо признаков несёт меньше сведений, чем кольцо методов: оно меньше. */
 .style-analysis .style-chart-traits .chart-ring { width: 72px; height: 72px; }
@@ -429,6 +437,9 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-trait-chip { font-size: .7rem; }
   .style-analysis .style-score { padding: .24rem .4rem .34rem; }
   .style-analysis .style-tabs > label { padding: .4em .45em; }
+  /* Радар на узком слоте уменьшается: иначе на текст остаётся меньше трети
+     ширины и названия переносятся по четыре строки. */
+  .style-analysis .style-chart .chart-radar { width: 120px; height: 120px; }
 }
 @container style-analysis (max-width: 18rem) {
   .style-analysis section[data-axis] > h3 { font-size: .78rem; }
@@ -437,12 +448,37 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-chart-traits .chart-ring { width: 72px; height: 72px; }
 }
 
-/* 2.13. Вариант сводки с радарными схемами (сравнение 28.11.2026): профиль
-   читается по лучам, а схема крупнее — знаки с долями по периферии иначе не
-   читаются. Список названий — под схемой, во всю ширину колонки. */
-.style-analysis[data-chart-style="radar"] .style-chart .chart-radar {
+/* 2.13. Радарная схема (сравнение 28.11.2026, решение 29.11.2026 — «оба, с
+   переключателем»): профиль читается по лучам, а схема крупнее — знаки с
+   долями по периферии иначе не читаются. Список названий — рядом, во всю
+   ширину колонки. */
+.style-analysis .style-chart .chart-radar {
   width: 190px; height: 190px; flex: none;
 }
+
+/* 2.13.1. Переключатель вида диаграммы — в заголовке, рядом с шевроном
+   профиля. Два радиопереключателя с пиктограммами: состояние переключает
+   сам CSS (`:has()`), поэтому переключатель работает и без JavaScript —
+   гость тоже может выбрать схему (Р-65, Р-69). */
+.style-analysis .style-chart-switch {
+  position: absolute; top: var(--widget-chrome-top, .3rem); inset-inline-end: 1.9rem;
+  display: inline-flex; align-items: center; gap: .1rem;
+}
+.style-analysis .style-chart-choice {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.style-analysis .style-chart-switch > label {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.4rem; height: 1.4rem; cursor: pointer;
+  border: 1px solid transparent; border-radius: var(--radius); color: var(--muted);
+}
+.style-analysis .style-chart-switch > label:hover { color: var(--text); border-color: var(--line); }
+.style-analysis .style-chart-choice:focus-visible + label { outline: 2px solid currentColor; outline-offset: 1px; }
+.style-analysis .style-chart-choice:checked + label {
+  color: var(--text); border-color: var(--line);
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+}
+.style-analysis .style-chart-icon { display: block; }
 
 /* 2.14. Раскладка карточки: свёрнутый виджет не растягивает боковую колонку. */@media (min-width: 1001px) {
   .public-card > [data-sidebar-stack]:has(.style-analysis:not([open])) {
@@ -472,6 +508,11 @@ dialog.widget-dialog::backdrop {
   .style-analysis .chart-ring {
     print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid;
   }
+  /* Радар печатается своими цветами; переключателя на бумаге нет. */
+  .style-analysis .chart-radar {
+    print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid;
+  }
+  .style-analysis .style-chart-switch { display: none; }
   .style-analysis .style-chart,
   .style-analysis .style-tier1-item { break-inside: avoid; }
   /* Подсветка пары «сектор ↔ легенда» — только на экране. */

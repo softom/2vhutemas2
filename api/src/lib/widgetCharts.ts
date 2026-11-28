@@ -231,6 +231,29 @@ export function radarSvg(options: RadarOptions): string {
   }>${grid.join("")}${shape}${marks.join("")}</svg>`;
 }
 
+/**
+ * Пиктограммы видов диаграммы — для переключателя в заголовке виджета.
+ *
+ * Сетка 16×16, `currentColor`, толщина линии 1.4 — как шеврон общего каркаса
+ * заголовка. Кольцо читается сегментом дуги, радар — сеткой лучей и профилем.
+ */
+export function chartRingIconSvg(): string {
+  return '<svg class="style-chart-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" ' +
+    'stroke="currentColor" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round" ' +
+    'aria-hidden="true" focusable="false">' +
+    '<circle cx="8" cy="8" r="5.4" stroke-width="1.1" opacity=".4"/>' +
+    '<path d="M8 2.6A5.4 5.4 0 0 1 13.4 8" stroke-width="2.4"/></svg>';
+}
+
+/** Пиктограмма радарной схемы: ободок и залитый контур профиля. */
+export function chartRadarIconSvg(): string {
+  return '<svg class="style-chart-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" ' +
+    'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" ' +
+    'aria-hidden="true" focusable="false">' +
+    '<circle cx="8" cy="8" r="5.7" stroke-width="1.2" opacity=".5"/>' +
+    '<path d="M8 3 12.4 9.4 4.6 10.2Z" fill="currentColor" stroke="none"/></svg>';
+}
+
 /** Паттерн оспаривания: светлая вуаль и диагональная линия отрицания. */
 function hatchPattern(id: string): string {
   return `<pattern id="${id}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +

@@ -2,6 +2,7 @@ import {
   styleAnalysis,
   styleAnalysisHintHtml,
   styleAnalysisPopupHtml,
+  styleAttributionWidgetHtml,
 } from "./styleAttributionWidget.ts";
 import { conceptIconPaths } from "./conceptIcons.ts";
 import type { PublicCard } from "./publicCard.ts";
@@ -587,6 +588,63 @@ Deno.test("two instances of one set keep their own prefixes and identifiers", ()
   const popup = styleAnalysisPopupHtml(set as unknown as PublicRelationSet);
   const popupPrefix = instance(popup);
   if (!popupPrefix || popupPrefix === a || popupPrefix === b) throw Error("у поп-апа свой префикс");
+});
+
+/** Набор с двумя осями яруса 2 — методами и признаками: обе схемы нужны. */
+function diagramSet() {
+  const citation = (source_entity_id: number) => ({
+    source_entity_id, source_slug: "src", source_title: "Источник", zone: "",
+  });
+  const link = (id: number, axis: string, title: string, slug: string, sources: number[]) => ({
+    id, other_id: 100 + id, other_type_code: axis, other_title: title, other_slug: slug,
+    role: "classification_trait", role_id: "trait", role_title: "Признак",
+    concept_icon: "trait_biomorphic_shell", concept_color: "#7D5B3B",
+    citations: sources.map(citation),
+  });
+  return {
+    id: "d", code: "style_solutions", title: "Стили", fields: [],
+    links: [
+      link(1, "form_method", "Средовой метод", "environment", [1, 2, 3]),
+      link(2, "form_method", "Тектонический метод", "tectonic", [4]),
+      link(3, "morphological_trait", "Биоморфная оболочка", "shell", [5, 6]),
+      link(4, "morphological_trait", "Опоры-пилоны", "pilotis", [7]),
+    ],
+  };
+}
+
+Deno.test("compact summary carries both schemes and switches them without a client", () => {
+  const set = diagramSet();
+  const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3667);
+  // Обе схемы в разметке сразу: переключатель меняет видимую, ничего не грузя.
+  const rings = html.split('class="chart-ring"').length - 1;
+  const radars = html.split('class="chart-radar"').length - 1;
+  if (rings !== 2) throw Error(`колец ${rings}`);
+  if (radars !== 2) throw Error(`радаров ${radars}`);
+  // Переключатель — два радио с пиктограммами; имя группы от префикса экземпляра.
+  const inputs = [...html.matchAll(/<input class="style-chart-choice"[^>]*>/g)].map((m) => m[0]);
+  if (inputs.length !== 2) throw Error(`переключателей ${inputs.length}`);
+  const marked = inputs.filter((tag) => tag.includes(" checked"));
+  if (marked.length !== 1) throw Error(`отмечено ${marked.length}`);
+  if (!marked[0].includes('data-style-chart="rings"')) throw Error("по умолчанию не кольца");
+  if (!html.includes('data-style-chart="radar"')) throw Error("нет варианта радара в переключателе");
+  if (!html.includes('class="style-chart-icon"')) throw Error("нет пиктограмм в переключателе");
+  // Переключение — состояние радио, а не клиент: разметка помечает выбранное.
+  const radar = styleAttributionWidgetHtml(
+    set as unknown as PublicRelationSet,
+    null,
+    3667,
+    { style: "radar" },
+  );
+  const radarMarked = [...radar.matchAll(/<input class="style-chart-choice"[^>]*>/g)]
+    .map((m) => m[0])
+    .filter((tag) => tag.includes(" checked"));
+  if (radarMarked.length !== 1 || !radarMarked[0].includes('data-style-chart="radar"')) {
+    throw Error("сервер не отметил радар выбранным");
+  }
+  // Название понятия остаётся целиком в обоих режимах (решение 28.11.2026).
+  if (!html.includes("Средовой метод") || !radar.includes("Средовой метод")) {
+    throw Error("название метода потерялось");
+  }
 });
 
 Deno.test("row hint brings the witnesses of that row only, and the full view agrees", () => {

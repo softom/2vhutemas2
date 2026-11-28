@@ -2,7 +2,7 @@ import { entityPath, escapeHtml as e } from "./site.ts";
 import { AXES } from "./classificationValidation.ts";
 import { conceptIconSvg } from "./conceptIcons.ts";
 import type { ConceptAxis } from "./conceptIcons.ts";
-import { donutSvg, radarSvg, type ChartSegment, type RadarAxis } from "./widgetCharts.ts";
+import { donutSvg, radarSvg, chartRadarIconSvg, chartRingIconSvg, type ChartSegment, type RadarAxis } from "./widgetCharts.ts";
 import { OTHER_TRAITS_LAYER, TRAIT_LAYERS, traitLayerOf, type TraitLayer } from "./traitLayers.ts";
 import { widgetHead } from "./widgetChrome.ts";
 import type { PublicRelationSet } from "./publicRelationSets.ts";
@@ -238,9 +238,10 @@ function stylesRow(concepts: AxisConcept[], total: number): string {
  * Ярус 2 — кольцо методов: доли честные, сумма 100%, цвет сектора — цвет
  * понятия из данных (Р2.2, Р25).
  *
- * Вид диаграммы выбирается: кольцо (по умолчанию) или радар — тот же профиль
- * прочитан по лучам. Обе ветки берут одни и те же доли, поэтому сравнение
- * вариантов честное.
+ * Обе схемы приходят в разметке сразу — кольцо и радар: переключатель в
+ * заголовке меняет видимую схему без перезапроса (решение пользователя
+ * 29.11.2026: «оба, с переключателем»). Обе ветки берут одни и те же доли,
+ * поэтому сравнение честное.
  */
 function methodsChart(
   concepts: AxisConcept[],
@@ -249,35 +250,36 @@ function methodsChart(
   charts: ChartOptions,
 ): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
-  const chart = charts.style === "radar"
-    ? radarSvg({
-      axes: supported.map((c): RadarAxis => ({
-        key: conceptKey(c),
-        value: c.sources.size,
-        title: `${c.link.other_title} — ${shareText(c.sources.size, total)}% · ${c.sources.size} ист.`,
-        color: conceptColor(c.link.concept_color),
-        label: `${shareText(c.sources.size, total)}%`,
-        objected: c.objections.size > 0,
-      })),
-      max: charts.scale === "leader" ? (supported[0]?.sources.size ?? total) : total,
-      badges: true,
-      label: `Методы формообразования: ${supported.length} понятий`,
-    })
-    : donutSvg({
-      prefix,
-      key: "methods",
-      segments: conceptSegments(supported, total),
-      thickness: 17,
-      gap: 2.5,
-      centerText: `${supported.length} мет.`,
-      label: `Методы формообразования: ${supported.length} понятий`,
-    });
+  const ring = donutSvg({
+    prefix,
+    key: "methods",
+    segments: conceptSegments(supported, total),
+    thickness: 17,
+    gap: 2.5,
+    centerText: `${supported.length} мет.`,
+    label: `Методы формообразования: ${supported.length} понятий`,
+  });
+  const radar = radarSvg({
+    axes: supported.map((c): RadarAxis => ({
+      key: conceptKey(c),
+      value: c.sources.size,
+      title: `${c.link.other_title} — ${shareText(c.sources.size, total)}% · ${c.sources.size} ист.`,
+      color: conceptColor(c.link.concept_color),
+      label: `${shareText(c.sources.size, total)}%`,
+      objected: c.objections.size > 0,
+    })),
+    max: charts.scale === "leader" ? (supported[0]?.sources.size ?? total) : total,
+    badges: true,
+    label: `Методы формообразования: ${supported.length} понятий`,
+  });
   const legend = `<ul class="style-legend">${
     supported.map((c) => legendHtml(c, total, "form_method")).join("")
   }</ul>`;
   return `<section class="style-chart" data-axis="form_method"><h3 class="style-chart-title">${
     e(AXIS_SHORT.form_method)
-  }</h3><div class="style-chart-body">${chart}${legend}</div>${
+  }</h3><div class="style-chart-body"><div class="style-chart-figure">${ring}${radar}</div>${
+    legend
+  }</div>${
     objectionRows(concepts, "form_method")
   }</section>`;
 }
@@ -322,37 +324,36 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
       color: layer.color,
     };
   });
-  const chart = charts.style === "radar"
-    ? radarSvg({
-      axes: order.map((layer): RadarAxis => {
-        const count = groups.get(layer.key)!.concepts.length;
-        return {
-          key: `layer-${layer.key}`,
-          value: count,
-          title: `${layer.fullTitle} — ${count} ${
-            plural(count, "признак", "признака", "признаков")
-          }`,
-          color: layer.color,
-          label: `${count}`,
-        };
-      }),
-      max: charts.scale === "leader"
-        ? Math.max(...order.map((layer) => groups.get(layer.key)!.concepts.length))
-        : supported.length,
-      badges: true,
-      label: `Морфологические признаки: ${supported.length} признаков в ${order.length} слоях`,
-    })
-    : donutSvg({
-      prefix,
-      key: "traits",
-      segments,
-      thickness: 17,
-      gap: 2.5,
-      centerText: `${supported.length} призм.`,
-      label: `Морфологические признаки: ${supported.length} признаков в ${
-        order.length
-      } слоях`,
-    });
+  const ring = donutSvg({
+    prefix,
+    key: "traits",
+    segments,
+    thickness: 17,
+    gap: 2.5,
+    centerText: `${supported.length} призм.`,
+    label: `Морфологические признаки: ${supported.length} признаков в ${
+      order.length
+    } слоях`,
+  });
+  const radar = radarSvg({
+    axes: order.map((layer): RadarAxis => {
+      const count = groups.get(layer.key)!.concepts.length;
+      return {
+        key: `layer-${layer.key}`,
+        value: count,
+        title: `${layer.fullTitle} — ${count} ${
+          plural(count, "признак", "признака", "признаков")
+        }`,
+        color: layer.color,
+        label: `${count}`,
+      };
+    }),
+    max: charts.scale === "leader"
+      ? Math.max(...order.map((layer) => groups.get(layer.key)!.concepts.length))
+      : supported.length,
+    badges: true,
+    label: `Морфологические признаки: ${supported.length} признаков в ${order.length} слоях`,
+  });
   const layers = `<ul class="style-layers">${
     order.map((layer) => {
       const count = groups.get(layer.key)!.concepts.length;
@@ -365,11 +366,38 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
   }</ul>`;
   return `<section class="style-chart style-chart-traits" data-axis="morphological_trait"><h3 class="style-chart-title">${
     e(AXIS_SHORT.morphological_trait)
-  }</h3>${layers}<div class="style-chart-body">${chart}<ul class="style-traits">${
+  }</h3>${layers}<div class="style-chart-body"><div class="style-chart-figure">${ring}${radar}</div><ul class="style-traits">${
     order.flatMap((layer) => groups.get(layer.key)!.concepts.map((c) => traitChip(c, layer))).join("")
   }</ul></div>${
     objectionRows(concepts, "morphological_trait")
   }</section>`;
+}
+
+/**
+ * Переключатель вида диаграммы — в заголовке виджета, рядом с шевроном профиля.
+ *
+ * Два радиопереключателя с подписями-пиктограммами: состояние переключает
+ * сам CSS (`:has()`), поэтому переключатель работает и без JavaScript — гость
+ * тоже может выбрать схему (Р-65, Р-69). Идентификаторы и имя группы — от
+ * префикса экземпляра, два виджета на странице не конфликтуют (С3).
+ */
+function chartSwitchHtml(prefix: string, current: "rings" | "radar"): string {
+  const options: { value: "rings" | "radar"; label: string }[] = [
+    { value: "rings", label: "Схема: кольцевые секторы" },
+    { value: "radar", label: "Схема: радарная" },
+  ];
+  return `<div class="style-chart-switch" role="group" aria-label="Вид диаграммы">${
+    options.map((option) =>
+      `<input class="style-chart-choice" type="radio" id="${e(prefix)}-chart-${
+        option.value
+      }" name="${e(prefix)}-chart" data-style-chart="${option.value}" aria-label="${
+        e(option.label)
+      }"${current === option.value ? " checked" : ""}>` +
+      `<label for="${e(prefix)}-chart-${option.value}" title="${e(option.label)}">${
+        option.value === "rings" ? chartRingIconSvg() : chartRadarIconSvg()
+      }</label>`
+    ).join("")
+  }</div>`;
 }
 
 /**
@@ -388,6 +416,19 @@ export interface ChartOptions {
 }
 
 /**
+ * Итог компактной сводки: разметка и признак «диаграммы есть».
+ *
+ * Второе нужно переключателю вида диаграммы: он появляется в заголовке
+ * только когда в сводке есть чем переключаться.
+ */
+interface CompactSummary {
+  /** Разметка сводки; пустая — осей нет. */
+  html: string;
+  /** Есть ли ярус 2 с диаграммами. */
+  hasDiagrams: boolean;
+}
+
+/**
  * Компактная сводка (режим 1, Р2) — двухъярусная графическая:
  *
  *  - ярус 1: эпоха плашками, направление — плашками с долями;
@@ -402,7 +443,7 @@ export interface ChartOptions {
  * `radar` — радарные схемы. Обе ветки берут одни и те же доли, поэтому
  * варианты можно сравнивать на одних и тех же данных.
  */
-function compactSummary(links: Relation[], prefix: string, charts: ChartOptions = {}): string {
+function compactSummary(links: Relation[], prefix: string, charts: ChartOptions = {}): CompactSummary {
   const axes = axisSummaries(links);
   const sources = new Set<number>();
   let relations = 0;
@@ -446,7 +487,7 @@ function compactSummary(links: Relation[], prefix: string, charts: ChartOptions 
     tier2.push(traitsChart(traits, prefix, charts));
   }
 
-  if (!tier1.length && !tier2.length) return "";
+  if (!tier1.length && !tier2.length) return { html: "", hasDiagrams: false };
   const foot = `<div class="style-summary-foot"><span class="style-counter">Источники: ${
     sources.size
   }</span><span class="style-counter">Связи: ${relations}</span><span class="style-counter">Оси: ${
@@ -456,7 +497,10 @@ function compactSummary(links: Relation[], prefix: string, charts: ChartOptions 
     tier1.length ? `<div class="style-tier1">${tier1.join("")}</div>` : "",
     tier2.length ? `<div class="style-tier2">${tier2.join("")}</div>` : "",
   ].join("");
-  return `<div class="style-summary">${tiers}${foot}</div>`;
+  return {
+    html: `<div class="style-summary">${tiers}${foot}</div>`,
+    hasDiagrams: tier2.length > 0,
+  };
 }
 
 export function styleAnalysis(card: Readonly<PublicCard>, design?: string | null): string {
@@ -788,7 +832,9 @@ export function styleAttributionWidgetHtml(
       sources: "",
     })
   }</fieldset></details>`;
-  return head + compactSummary(set.links, prefix, charts) + profileBlock + "</details>";
+  const summary = compactSummary(set.links, prefix, charts);
+  return head + (summary.hasDiagrams ? chartSwitchHtml(prefix, charts.style ?? "rings") : "") +
+    summary.html + profileBlock + "</details>";
 }
 
 /**
