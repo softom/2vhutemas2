@@ -705,11 +705,46 @@ Deno.test("traits keep every layer of the registry, the empty ones included", ()
   }
   // У пустых слоёв ноль виден в списке слоёв.
   if (!html.includes('class="style-layer-count">0<')) throw Error("пустой слой без нуля");
-  // В радаре осей столько же, сколько слоёв.
-  const axes = (html.split('class="chart-radar-label"').length - 1);
-  const traits = (html.split('data-axis="morphological_trait"')[1] ?? "").split('class="chart-radar-label"').length - 1;
+  // В радаре осей столько же, сколько слоёв: узлов — по одному на ось.
+  const axes = (html.split('class="style-radar-node"').length - 1);
+  const traits = (html.split('data-axis="morphological_trait"')[1] ?? "").split('class="style-radar-node"').length - 1;
   if (traits !== 6) throw Error(`осей признаков ${traits}`);
-  if (axes < traits) throw Error(`подписей всего ${axes}`);
+  if (axes < traits) throw Error(`узлов всего ${axes}`);
+});
+
+Deno.test("radar nodes carry the name, the share and every trait of the layer", () => {
+  const set = {
+    id: "n", code: "style_solutions", title: "Стили", fields: [],
+    links: [
+      {
+        id: 1, other_id: 101, other_type_code: "form_method",
+        other_title: "Средовой / ландшафтный метод", other_slug: "s",
+        role: "classification_trait", role_id: "trait", role_title: "Признак",
+        concept_icon: "method_environmental", concept_color: "#437056",
+        citations: [{ source_entity_id: 1, source_slug: "s", source_title: "И", zone: "" }],
+      },
+      {
+        id: 2, other_id: 3622, other_type_code: "morphological_trait",
+        other_title: "Кровля-площадь / кровля-пандус", other_slug: "k",
+        role: "classification_trait", role_id: "trait", role_title: "Признак",
+        concept_icon: "trait_roof_ramp", concept_color: "#7D5B3B",
+        citations: [{ source_entity_id: 2, source_slug: "s", source_title: "И", zone: "" }],
+      },
+    ],
+  };
+  const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3451);
+  // Название с «/» переносится на две строки ровно по этой черте (эталон
+  // 29.11.2026): косая черта остаётся в первой строке.
+  if (!html.includes("Средовой / <br>ландшафтный метод")) throw Error("перенос по «/» не сделан");
+  // Доля понятия — в узле, в цвете понятия из данных.
+  if (!html.includes('class="style-radar-value">100%<')) throw Error("доля не в узле");
+  if (!html.includes("--concept-color:#437056")) throw Error("нет цвета понятия");
+  // Ссылка на понятие — в узле, узел стоит у вершины оси.
+  if (!html.includes('class="style-radar-link" href="/entities/s"')) throw Error("нет ссылки в узле");
+  if (!html.includes('data-anchor="middle" data-valign="bottom"')) throw Error("нет стороны узла");
+  // Узел слоя несёт название слоя со счётчиком и все его признаки.
+  if (!html.includes('class="style-radar-title">Объём · 1<')) throw Error("нет названия слоя");
+  if (!html.includes("Кровля-площадь / <br>кровля-пандус")) throw Error("признак слоя потерялся");
 });
 
 Deno.test("row hint brings the witnesses of that row only, and the full view agrees", () => {

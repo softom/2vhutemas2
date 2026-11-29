@@ -96,7 +96,7 @@ async def measure(page) -> dict:
         const radarEl = figure?.querySelector('.chart-radar');
         const ringEl = figure?.querySelector('.chart-ring');
         const names = [...widget.querySelectorAll(
-            '.style-legend-link, .style-trait-link, .style-plate-link')];
+            '.style-legend-link, .style-trait-link, .style-plate-link, .style-radar-link')];
         const box = widget.getBoundingClientRect();
         const clipped = names.filter((el) => {
             const rects = el.getClientRects();
@@ -110,11 +110,11 @@ async def measure(page) -> dict:
             summary: Math.round(summary.getBoundingClientRect().height),
             widget: Math.round(widget.getBoundingClientRect().width),
             figure: Math.round(figure.getBoundingClientRect().width),
-            visible: radarEl && getComputedStyle(radarEl).display !== 'none' ? 'radar' : 'ring',
+            visible: radarEl && radarEl.checkVisibility() ? 'radar' : 'ring',
             rings: widget.querySelectorAll('.chart-ring').length,
             radars: widget.querySelectorAll('.chart-radar').length,
             axes: widget.querySelectorAll('.chart-radar-dot').length,
-            labels: widget.querySelectorAll('.chart-radar-label').length,
+            nodes: widget.querySelectorAll('.style-radar-node').length,
             legend: widget.querySelectorAll('.style-legend-item').length,
             plates: widget.querySelectorAll('.style-plate').length,
             chips: widget.querySelectorAll('.style-trait-chip').length,
@@ -158,10 +158,10 @@ async def main() -> int:
                         problems.append(f"{mode} @ {width}: видна схема {info['visible']}")
                     if mode == "radar" and (info["radars"] != 2 or info["axes"] < 8):
                         problems.append(f"{mode} @ {width}: радаров {info['radars']}, осей {info['axes']}")
-                    # Подписи у вершин лепестков: столько же, сколько точек.
-                    if mode == "radar" and info["labels"] != info["axes"]:
+                    # Подписи — в узлах радара: узлов столько же, сколько точек.
+                    if mode == "radar" and info["nodes"] != info["axes"]:
                         problems.append(
-                            f"{mode} @ {width}: подписей у вершин {info['labels']}, осей {info['axes']}"
+                            f"{mode} @ {width}: узлов {info['nodes']}, осей {info['axes']}"
                         )
                     if mode == "rings" and info["rings"] != 2:
                         problems.append(f"{mode} @ {width}: колец {info['rings']}")

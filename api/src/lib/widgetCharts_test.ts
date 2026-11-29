@@ -1,4 +1,4 @@
-import { donutSectors, donutSvg, radarSvg, type ChartSegment, type RadarAxis } from "./widgetCharts.ts";
+import { donutSectors, donutSvg, radarNodeSpots, radarSvg, type ChartSegment, type RadarAxis } from "./widgetCharts.ts";
 
 /** Сегмент кольца для проверки: ключ, вес и необязательные признаки. */
 function segment(key: string, value: number, extra: Partial<ChartSegment> = {}): ChartSegment {
@@ -72,9 +72,8 @@ function axis(key: string, value: number, extra: Partial<RadarAxis> = {}): Radar
 
 Deno.test("radar draws one spoke per axis and keeps the share on the ray length", () => {
   const svg = radarSvg({
-    axes: [axis("a", 50, { color: "#A9381F", label: "50%" }), axis("b", 25, { color: "#437056" })],
+    axes: [axis("a", 50, { color: "#A9381F" }), axis("b", 25, { color: "#437056" })],
     max: 100,
-    vertexLabels: true,
     label: "Две оси",
   });
   if (!svg.includes('viewBox="0 0 100 100"')) throw Error("нет сетки");
@@ -83,7 +82,9 @@ Deno.test("radar draws one spoke per axis and keeps the share on the ray length"
   if (!svg.includes("--chart-color:#A9381F")) throw Error("нет цвета понятия");
   if (!svg.includes('data-chart-key="a"')) throw Error("нет ключа пары с легендой");
   if (!svg.includes("<title>a — 50</title>")) throw Error("нет подписи оси");
-  if (!svg.includes("50%")) throw Error("нет подписи у вершины");
+  // Подписи у вершин — не в SVG: их несёт узел поверх диаграммы (название
+  // понятия со ссылкой переносится по «/», а SVG-текст не переносится).
+  if (svg.includes("<text")) throw Error("в SVG остался текст подписи");
   // Точка на половине максимума лежит вдвое ближе к центру, чем точка в максимуме.
   const dot = (key: string) => {
     const match = svg.match(
@@ -99,11 +100,10 @@ Deno.test("radar draws one spoke per axis and keeps the share on the ray length"
   if (radarSvg({ axes: [] }) !== "") throw Error("пустой радар не пуст");
 });
 
-Deno.test("radar keeps the zero axis: the label leaves the centre and the grid stays round", () => {
+Deno.test("radar keeps the zero axis: the point stays in the centre and the grid stays round", () => {
   const svg = radarSvg({
-    axes: [axis("a", 10, { label: "100%" }), axis("b", 0, { label: "0%" })],
+    axes: [axis("a", 10), axis("b", 0)],
     max: 10,
-    vertexLabels: true,
   });
   // Две оси: сетка — круги, профиль — отрезок. Многоугольник из двух вершин
   // выродился бы в линию, и диаграмма выглядела бы сломанной.
@@ -111,16 +111,9 @@ Deno.test("radar keeps the zero axis: the label leaves the centre and the grid s
   if (svg.includes('class="chart-radar-ring" points')) throw Error("многоугольник при двух осях");
   if (!svg.includes('class="chart-radar-profile" points')) throw Error("профиль не отрезок");
   // При одной оси профиль — луч от центра к точке.
-  const one = radarSvg({ axes: [axis("a", 10, { label: "100%" })], max: 10, vertexLabels: true });
+  const one = radarSvg({ axes: [axis("a", 10)], max: 10 });
   if (!one.includes('class="chart-radar-profile" x1=')) throw Error("профиль-луч не нарисован");
   if (one.includes('class="chart-radar-profile" points')) throw Error("профиль у одной оси — многоугольник");
-  // Подпись нулевой оси не слипается с центром.
-  const spot = svg.match(
-    /data-chart-key="b" aria-hidden="true"><text x="([\d.-]+)" y="([\d.-]+)"/,
-  );
-  if (!spot) throw Error("нет подписи нулевой оси");
-  const distance = Math.hypot(Number(spot[1]) - 50, Number(spot[2]) - 50);
-  if (distance < 8) throw Error(`подпись нулевой оси у самого центра — ${distance}`);
   // Нулевая точка — в центре.
   const dot = svg.match(/class="chart-radar-dot" cx="([\d.]+)" cy="([\d.]+)" r="2.3"[^>]*data-chart-key="b"/);
   if (!dot) throw Error("нет точки нулевой оси");
@@ -137,52 +130,46 @@ Deno.test("radar marks the objection with a dashed ring and keeps the colour of 
   if (svg.includes('class="chart-radar-label"')) throw Error("подпись есть без спроса");
 });
 
-Deno.test("radar puts the label at the vertex: right half to the right, left half to the left", () => {
-  const svg = radarSvg({
-    axes: [
-      axis("top", 10, { label: "10%" }),
-      axis("right", 10, { label: "20%" }),
-      axis("bottom", 10, { label: "30%" }),
-      axis("left", 10, { label: "40%" }),
-    ],
-    max: 10,
-    vertexLabels: true,
+Deno.test("node spots stand on the outer ring: the top above, the sides aside", () => {
+  const spots = radarNodeSpots([{ key: "top" }, { key: "right" }, { key: "bottom" }, { key: "left" }]);
+  if (spots.length !== 4) throw Error(`узлов ${spots.length}`);
+  // Четыре оси: верхняя — по центру и над узлом, правая — справа, нижняя — под
+  // узлом, левая — слева.
+  const expected = [
+    { anchor: "middle", valign: "bottom" },
+    { anchor: "start", valign: "middle" },
+    { anchor: "middle", valign: "top" },
+    { anchor: "end", valign: "middle" },
+  ];
+  spots.forEach((spot, index) => {
+    const want = expected[index];
+    if (spot.anchor !== want.anchor || spot.valign !== want.valign) {
+      throw Error(`узел ${index} — ${spot.anchor}/${spot.valign}, ждали ${want.anchor}/${want.valign}`);
+    }
   });
-  if ((svg.match(/class="chart-radar-label"/g) ?? []).length !== 4) {
-    throw Error("подписей у вершин не четыре");
-  }
-  const spot = (key: string) => {
-    const match = svg.match(
-      new RegExp(
-        `data-chart-key="${key}" aria-hidden="true"><text x="([\\d.-]+)" y="([\\d.-]+)" text-anchor="(\\w+)"`,
-      ),
-    );
-    if (!match) throw Error(`нет подписи у ${key}`);
-    return { x: Number(match[1]), y: Number(match[2]), anchor: match[3] };
-  };
-  const dot = (key: string) => {
-    const match = svg.match(
-      new RegExp(`class="chart-radar-dot" cx="([\\d.]+)" cy="([\\d.]+)" r="2.3"[^>]*data-chart-key="${key}"`),
-    );
-    if (!match) throw Error(`нет точки ${key}`);
-    return { x: Number(match[1]), y: Number(match[2]) };
-  };
-  // Справа от вершины — подпись пишется справа, слева — слева.
-  const right = spot("right");
-  if (right.anchor !== "start" || right.x <= dot("right").x) {
-    throw Error(`подпись справа не справа — ${JSON.stringify(right)}`);
-  }
-  const left = spot("left");
-  if (left.anchor !== "end" || left.x >= dot("left").x) {
-    throw Error(`подпись слева не слева — ${JSON.stringify(left)}`);
-  }
-  // Луч строго вверх или вниз: подпись над вершиной или под ней.
-  const top = spot("top");
-  if (top.anchor !== "middle" || top.y >= dot("top").y) {
-    throw Error(`подпись сверху не сверху — ${JSON.stringify(top)}`);
-  }
-  const bottom = spot("bottom");
-  if (bottom.anchor !== "middle" || bottom.y <= dot("bottom").y) {
-    throw Error(`подпись снизу не снизу — ${JSON.stringify(bottom)}`);
-  }
+  // Смещение от центра — на внешнем кольце сетки (34% радиуса).
+  if (Math.abs(spots[0].dy + 0.34) > 0.001) throw Error(`верхний узел ${spots[0].dy}`);
+  if (Math.abs(spots[0].dx) > 0.001) throw Error(`верхний узел смещён вбок ${spots[0].dx}`);
+  if (Math.abs(spots[1].dx - 0.34) > 0.001) throw Error(`правый узел ${spots[1].dx}`);
+  if (Math.abs(spots[3].dx + 0.34) > 0.001) throw Error(`левый узел ${spots[3].dx}`);
+});
+
+Deno.test("node spots of five axes keep the side labels beside the vertices", () => {
+  const spots = radarNodeSpots([{ key: "a" }, { key: "b" }, { key: "c" }, { key: "d" }, { key: "e" }]);
+  // Пятиугольник: верхняя ось, две правые, две левые. Подписи боковых осей —
+  // сбоку от вершины, нижних — под узлом.
+  const expected = [
+    { anchor: "middle", valign: "bottom" },
+    { anchor: "start", valign: "middle" },
+    { anchor: "start", valign: "top" },
+    { anchor: "end", valign: "top" },
+    { anchor: "end", valign: "middle" },
+  ];
+  spots.forEach((spot, index) => {
+    const want = expected[index];
+    if (spot.anchor !== want.anchor || spot.valign !== want.valign) {
+      throw Error(`узел ${index} — ${spot.anchor}/${spot.valign}, ждали ${want.anchor}/${want.valign}`);
+    }
+  });
+  if (radarNodeSpots([]).length !== 0) throw Error("пустые узлы не пусты");
 });

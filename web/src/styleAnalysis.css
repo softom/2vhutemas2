@@ -126,21 +126,22 @@ dialog.widget-dialog::backdrop {
    SVG, их размер и цвет задаёт сам виджет. */
 .style-analysis .style-summary { margin: .15rem 0 .1rem; }
 
-/* Ярус 1: подпись оси и её содержимое в одну строку. */
+/* Ярус 1: подпись оси и её содержимое в одну строку. Строка — сетка: метка
+   оси слева (6.5 rem), плашки справа во всю остальную ширину слота (эталон
+   29.11.2026: «ЭПОХА» и «НАПРАВЛЕНИЕ» — строго в одну строку каждая). */
 .style-analysis .style-tier1 {
-  display: flex; flex-wrap: wrap; align-items: flex-start; gap: .3rem 1.1rem;
-  margin: .1rem 0 .2rem;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: .25rem; margin: .1rem 0 .2rem;
 }
-/* Подпись оси — над плашками: плашки получают всю ширину слота и не
-   расталкивают подпись на вторую строку. */
 .style-analysis .style-tier1-item {
-  display: flex; flex-direction: column; align-items: flex-start; gap: .1rem;
-  min-width: 0; max-width: 100%;
+  display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center;
+  gap: .5rem; min-width: 0;
 }
 .style-analysis .style-tier1-title {
-  flex: none; margin: .05rem 0 0; font-size: .72rem; font-weight: 600; line-height: 1.25;
+  margin: 0; font-size: .72rem; font-weight: 600; line-height: 1.25;
   letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
 }
+.style-analysis .style-tier1-body { min-width: 0; }
 .style-analysis .style-plates {
   display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0;
 }
@@ -200,18 +201,20 @@ dialog.widget-dialog::backdrop {
   align-items: start; gap: .1rem .7rem; min-width: 0;
 }
 /* В ячейке диаграммы лежат обе схемы — кольцо и радар: видно ту, что выбрана
-   переключателем в заголовке. Схема стоит по центру ячейки, а поля слева и
-   справа оставлены подписям у вершин: они выходят за круг вбок. */
+   переключателем в заголовке. Кольцо — самостоятельный блок, радар — сцена с
+   узлами: подписи стоят у вершин и выходят за круг вбок, поэтому сцене нужна
+   вся ширина слота. */
 .style-analysis .style-chart-figure {
+  position: relative;
   min-width: 0;
   display: flex; justify-content: center; align-items: flex-start;
   padding-inline: .5rem;
 }
-.style-analysis .style-chart-figure > .chart-radar { display: none; }
+.style-analysis .style-radar-stage { display: none; }
 .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
   .style-chart-figure > .chart-ring { display: none; }
 .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
-  .style-chart-figure > .chart-radar { display: block; }
+  .style-radar-stage { display: block; }
 .style-analysis .style-chart .chart-ring { width: 96px; height: 96px; flex: none; }
 /* Кольцо признаков несёт меньше сведений, чем кольцо методов: оно меньше. */
 .style-analysis .style-chart-traits .chart-ring { width: 72px; height: 72px; }
@@ -299,14 +302,8 @@ dialog.widget-dialog::backdrop {
 .style-analysis .chart-radar-objection {
   stroke: var(--style-negation-line, #9a6467); stroke-width: .7; stroke-dasharray: 1.6 1.4;
 }
-/* Подпись у вершины лепестка: цвет понятия из данных, светлая обводка вокруг
-   букв — иначе значение не читается поверх сетки. */
-.style-analysis .chart-radar-label text {
-  font-size: 6.4px; font-weight: 600; font-family: inherit;
-  fill: var(--chart-color, var(--text));
-  paint-order: stroke; stroke: var(--bg, #fff); stroke-width: 1.5px; stroke-linejoin: round;
-  font-variant-numeric: tabular-nums;
-}
+/* Подсветка активной точки радара: наведение на узел подсвечивает и луч. */
+.style-analysis .chart-radar-dot.is-active { stroke: var(--text, #231F1C); stroke-width: 1; }
 
 /* Подсветка пары «сектор ↔ легенда»: активный остаётся, остальные гаснут. */
 .style-analysis .chart-ring.has-active .chart-ring-sector:not(.is-active),
@@ -448,18 +445,145 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-trait-chip { font-size: .7rem; }
   .style-analysis .style-score { padding: .24rem .4rem .34rem; }
   .style-analysis .style-tabs > label { padding: .4em .45em; }
-  /* Радар на узком слоте уменьшается: иначе на текст остаётся меньше трети
-     ширины и названия переносятся по четыре строки. Селектор — с классом
-     ячейки, иначе базовый размер схемы (ниже по файлу) перебивает правило. */
-  .style-analysis .style-chart .style-chart-figure > .chart-radar {
-    width: 120px; height: 120px;
-  }
-  /* Подписи у вершин в узком слоте: кегль в единицах сетки больше — схема
-     уменьшилась, а проценты должны остаться читаемыми. */
-  .style-analysis .style-chart .style-chart-figure > .chart-radar .chart-radar-label text {
-    font-size: 8.2px;
-  }
 }
+
+/* 2.13. Радарная схема с подписями в узлах (эталон 29.11.2026).
+   Подпись стоит у вершины оси, название ведёт на понятие, доля — в цвете
+   понятия из данных. Диаграмма смещена вправо: её центр около 54% ширины
+   слота, и слева остаётся место длинным русским названиям. Заголовок оси
+   уходит в левый верхний угол секции — на одну линию с верхними подписями
+   радара, без пустой строки над диаграммой. */
+.style-analysis .style-chart-figure {
+  /* Сторона схемы, поля под подписи сверху и снизу, центр по ширине слота. */
+  --style-radar-size: 165px;
+  --style-radar-pad-top: 2.2rem;
+  --style-radar-pad-bottom: 2.3rem;
+  --style-radar-center: 54%;
+  /* Зазор от подписи до вершины: по вертикали — как в эскизе, по горизонтали —
+     короче, чтобы длинные названия не уходили далеко от диаграммы. */
+  --style-radar-gap-x: .4rem;
+  --style-radar-gap-y: 1rem;
+}
+.style-analysis .style-radar-stage {
+  position: relative; width: 100%;
+  height: calc(var(--style-radar-size) + var(--style-radar-pad-top) + var(--style-radar-pad-bottom));
+}
+.style-analysis .style-radar-stage > .chart-radar {
+  position: absolute; left: var(--style-radar-center); top: var(--style-radar-pad-top);
+  width: var(--style-radar-size); height: var(--style-radar-size);
+  transform: translateX(-50%);
+}
+
+/* Узел радара — подпись у вершины оси. Место узла считает браузер: доля от
+   центра схемы приходит в --dx и --dy, а сторона и выравнивание — в
+   data-anchor и data-valign. */
+.style-analysis .style-radar-node {
+  position: absolute;
+  left: calc(var(--style-radar-center) + var(--style-radar-size) * var(--dx));
+  top: calc(var(--style-radar-pad-top) + var(--style-radar-size) * (0.5 + var(--dy)));
+  font-size: .75rem; line-height: 1.28;
+}
+/* Ширина узла ограничена тем местом, которое свободно от диаграммы: справа
+   и слева — своя половина слота, сверху — отступ от заголовка оси. */
+.style-analysis .style-radar-node[data-anchor="start"] {
+  text-align: start;
+  max-width: calc(100% - var(--style-radar-center) - var(--style-radar-size) * var(--dx) - .5rem);
+}
+.style-analysis .style-radar-node[data-anchor="end"] {
+  text-align: end;
+  max-width: calc(var(--style-radar-center) + var(--style-radar-size) * var(--dx) - .5rem);
+}
+.style-analysis .style-radar-node[data-anchor="middle"] {
+  text-align: center;
+  max-width: min(calc(92% - .5rem), calc(108% - 14rem));
+}
+/* Выравнивание узла относительно вершины: верхняя подпись — над вершиной и по
+   центру, боковые — по краям диаграммы, нижние — под узлом. Смещение считается
+   двумя долями (--tx и --ty), поэтому любое сочетание стороны и высоты
+   работает одинаково. */
+.style-analysis .style-radar-node { transform: translate(var(--tx, 0), var(--ty, 0)); }
+.style-analysis .style-radar-node[data-anchor="middle"] { --tx: -50%; }
+.style-analysis .style-radar-node[data-anchor="start"] { --tx: var(--style-radar-gap-x, .4rem); }
+.style-analysis .style-radar-node[data-anchor="end"] {
+  --tx: calc(-100% - var(--style-radar-gap-x, .4rem));
+}
+.style-analysis .style-radar-node[data-valign="bottom"] {
+  --ty: calc(-100% - var(--style-radar-gap-y, 1rem));
+}
+.style-analysis .style-radar-node[data-valign="middle"] { --ty: -50%; }
+.style-analysis .style-radar-node[data-valign="top"] { --ty: .3rem; }
+
+/* Содержимое узла: название слоя — цветом слоя, название понятия — текстом,
+   доля — цветом понятия из данных, оспаривание — цветом отрицания (Р2.5). */
+.style-analysis .style-radar-title {
+  display: block; font-weight: 600;
+  color: var(--concept-color, var(--axis-color, #327965));
+}
+.style-analysis .style-radar-link {
+  display: block; color: var(--text); overflow-wrap: anywhere;
+}
+.style-analysis .style-radar-link:hover { text-decoration: underline; }
+.style-analysis .style-radar-link:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.style-analysis .style-radar-value {
+  font-weight: 600; color: var(--concept-color, var(--axis-color, #327965));
+}
+.style-analysis .style-radar-objection { color: var(--style-negation-ink, #702f32); }
+.style-analysis .style-radar-link--objected { color: var(--style-negation-ink, #702f32); }
+/* Подсветка пары «точка ↔ узел»: наведение на узел подсвечивает и точку. */
+.style-analysis .style-radar-node.is-active .style-radar-link,
+.style-analysis .style-radar-node.is-active .style-radar-title { text-decoration: underline; }
+
+/* Радарный режим: заголовок оси — в левом верхнем углу, список названий и
+   полоса оспаривания уходят в узлы (в кольцевом режиме они остаются). */
+.style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-chart {
+  position: relative;
+}
+.style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-chart-title {
+  position: absolute; top: .8rem; inset-inline-start: 0; margin: 0; max-width: 6.5rem;
+}
+.style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-chart-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
+  .style-chart :is(.style-legend, .style-traits, .style-layers, .style-objections) {
+  display: none;
+}
+
+/* Узкий слот: подписи в узлах не поместились бы рядом со схемой — они уходят
+   под диаграмму списком (эталон допускает такой переход на узкой ширине).
+   Горизонтального переполнения быть не должно ни на 390 px, ни на узком
+   слоте. */
+@container style-analysis (max-width: 32rem) {
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-stage {
+    display: flex; flex-direction: column; align-items: stretch; gap: .35rem; height: auto;
+  }
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
+    .style-radar-stage > .chart-radar {
+    position: static; transform: none; margin: 0 auto; width: 125px; height: 125px;
+  }
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-node {
+    position: static; transform: none; max-width: none; text-align: start;
+  }
+  /* Перенос по «/» снимается: в списке под диаграммой название идёт строкой. */
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-node br {
+    display: none;
+  }
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-title {
+    margin-top: .25rem;
+  }
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-link {
+    display: inline;
+  }
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
+    .style-radar-link + .style-radar-link::before {
+    content: " ·"; color: var(--muted); margin-inline-start: .2rem;
+  }
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
+    .style-chart-title { position: static; max-width: none; margin: 0 0 .15rem; }
+  .style-analysis .style-tier1-item { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+}
+
+/* Совсем узкий слот: кольца ещё меньше, подписи профиля переносятся. */
 @container style-analysis (max-width: 18rem) {
   .style-analysis section[data-axis] > h3 { font-size: .78rem; }
   .style-analysis .style-score strong { flex-basis: 100%; white-space: normal; }
@@ -467,19 +591,6 @@ dialog.widget-dialog::backdrop {
   .style-analysis .style-chart-traits .style-chart-figure > .chart-ring {
     width: 72px; height: 72px;
   }
-}
-
-/* 2.13. Радарная схема — основная (решение пользователя 29.11.2026): профиль
-   читается по лучам, шкала «лидер» доводит самый большой лепесток до внешнего
-   кольца, а подписи стоят у вершин лепестков — их должно быть видно, поэтому
-   схема крупнее. Список названий — рядом, во всю ширину колонки. */
-.style-analysis .style-chart .chart-radar {
-  width: 230px; height: 230px; flex: none;
-}
-/* Радар признаков несёт меньше сведений, чем радар методов: четыре луча и
-   счётчики слоёв — он меньше (как кольцо признаков меньше кольца методов). */
-.style-analysis .style-chart-traits .chart-radar {
-  width: 190px; height: 190px;
 }
 
 /* 2.13.1. Переключатель вида диаграммы — в заголовке, рядом с шевроном
@@ -536,6 +647,10 @@ dialog.widget-dialog::backdrop {
   }
   /* Радар печатается своими цветами; переключателя на бумаге нет. */
   .style-analysis .chart-radar {
+    print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid;
+  }
+  /* Узлы радара: цвета понятий и слоёв — как на экране. */
+  .style-analysis .style-radar-stage {
     print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid;
   }
   .style-analysis .style-chart-switch { display: none; }

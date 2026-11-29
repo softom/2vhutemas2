@@ -2,7 +2,7 @@ import { entityPath, escapeHtml as e } from "./site.ts";
 import { AXES } from "./classificationValidation.ts";
 import { conceptIconSvg } from "./conceptIcons.ts";
 import type { ConceptAxis } from "./conceptIcons.ts";
-import { donutSvg, radarSvg, chartRadarIconSvg, chartRingIconSvg, type ChartSegment, type RadarAxis } from "./widgetCharts.ts";
+import { donutSvg, radarSvg, radarNodeSpots, chartRadarIconSvg, chartRingIconSvg, type ChartSegment, type RadarAxis, type RadarNodeSpot } from "./widgetCharts.ts";
 import { OTHER_TRAITS_LAYER, TRAIT_LAYERS, traitLayerOf, type TraitLayer } from "./traitLayers.ts";
 import { widgetHead } from "./widgetChrome.ts";
 import type { PublicRelationSet } from "./publicRelationSets.ts";
@@ -231,7 +231,7 @@ function stylesRow(concepts: AxisConcept[], total: number): string {
   }</div>`;
   return `<section class="style-tier1-item" data-axis="art_styles"><h3 class="style-tier1-title">${
     e(AXIS_SHORT.art_styles)
-  }</h3>${body}${objectionRows(concepts, "art_styles")}</section>`;
+  }</h3><div class="style-tier1-body">${body}${objectionRows(concepts, "art_styles")}</div></section>`;
 }
 
 /**
@@ -247,6 +247,83 @@ function methodTitle(concept: AxisConcept, total: number): string {
   return concept.objections.size > 0
     ? `${concept.link.other_title} — ${share} · оспаривается (${concept.objections.size} ист.)`
     : `${concept.link.other_title} — ${share}`;
+}
+
+/**
+ * Имя понятия в узле радара: косая черта делит название на две строки.
+ *
+ * Правило эталона (29.11.2026): название с «/» переносится по этой черте на
+ * две строки ровно, черта остаётся в первой строке. Название без «/» — одна
+ * строка. Обрезки нет нигде: техническое название показывается целиком.
+ */
+function nodeName(title: string): string {
+  const at = title.indexOf("/");
+  if (at < 0) return e(title);
+  const first = `${title.slice(0, at).trim()} /`;
+  const second = title.slice(at + 1).trim();
+  // Пробел перед переносом: в узком слоте перенос снимается, и название
+  // должно остаться цельным.
+  return second ? `${e(first)} <br>${e(second)}` : e(first);
+}
+
+/**
+ * Узел радара методов: название понятия со ссылкой и его доля.
+ *
+ * Подпись стоит в вершине оси (эталон 29.11.2026) и ведёт на понятие. Доля —
+ * в цвете понятия из данных; понятие без положительной поддержки подписано
+ * нулём и оспариванием (Р2.5): нулевую категорию не прячем (решение
+ * пользователя 29.11.2026).
+ */
+function methodNode(concept: AxisConcept, total: number, spot: RadarNodeSpot): string {
+  const color = conceptColor(concept.link.concept_color);
+  const supported = concept.sources.size > 0;
+  const value = supported
+    ? `<span class="style-radar-value">${shareText(concept.sources.size, total)}%</span>`
+    : `<span class="style-radar-value">0%</span>${
+      concept.objections.size
+        ? `<span class="style-radar-objection"> · оспаривается (${concept.objections.size} ист.)</span>`
+        : ""
+    }`;
+  const name = nodeName(concept.link.other_title);
+  const body = supported ? `${name} ${value}` : `${name}<br>${value}`;
+  return `<div class="style-radar-node" data-chart-key="${e(conceptKey(concept))}" ` +
+    `data-anchor="${spot.anchor}" data-valign="${spot.valign}" ` +
+    `style="--dx:${spot.dx};--dy:${spot.dy}${
+      color ? `;--concept-color:${color}` : ""
+    }"><a class="style-radar-link" href="${e(entityPath(concept.link.other_slug))}" ` +
+    `title="${e(concept.link.other_title)}">${body}</a></div>`;
+}
+
+/**
+ * Узел радара признаков: слой и все его признаки.
+ *
+ * В узле слоя — название слоя со счётчиком и **все** признаки слоя, без
+ * скрытия и обрезки: ограничения «первые три и ещё сколько-то» больше нет
+ * (решение пользователя 29.11.2026). Признак без положительной поддержки
+ * подписан оспариванием в цвете отрицания (Р2.5).
+ */
+function traitNode(
+  layer: TraitLayer,
+  count: number,
+  concepts: AxisConcept[],
+  spot: RadarNodeSpot,
+): string {
+  const links = concepts.map((concept) => {
+    const objected = concept.sources.size === 0 && concept.objections.size > 0;
+    return `<a class="style-radar-link${
+      objected ? " style-radar-link--objected" : ""
+    }" href="${e(entityPath(concept.link.other_slug))}" title="${
+      e(concept.link.other_title)
+    }">${nodeName(concept.link.other_title)}${
+      objected
+        ? `<span class="style-radar-objection"> · оспаривается (${concept.objections.size} ист.)</span>`
+        : ""
+    }</a>`;
+  }).join("");
+  return `<div class="style-radar-node" data-chart-key="layer-${e(layer.key)}" ` +
+    `data-anchor="${spot.anchor}" data-valign="${spot.valign}" ` +
+    `style="--dx:${spot.dx};--dy:${spot.dy};--concept-color:${layer.color}">` +
+    `<span class="style-radar-title">${e(layer.title)} · ${count}</span>${links}</div>`;
 }
 
 /**
@@ -274,32 +351,32 @@ function methodsChart(
     centerText: `${supported.length} мет.`,
     label: `Методы формообразования: ${concepts.length} понятий`,
   });
+  const axes = concepts.map((c): RadarAxis => ({
+    key: conceptKey(c),
+    value: c.sources.size,
+    title: methodTitle(c, total),
+    color: conceptColor(c.link.concept_color),
+    objected: c.objections.size > 0,
+  }));
   const radar = radarSvg({
     // Радар берёт все понятия оси, включая те, у которых нет положительной
     // поддержки: категория с нулём — тоже категория, и прятать её нельзя
     // (решение пользователя 29.11.2026).
-    axes: concepts.map((c): RadarAxis => ({
-      key: conceptKey(c),
-      value: c.sources.size,
-      title: methodTitle(c, total),
-      color: conceptColor(c.link.concept_color),
-      label: `${shareText(c.sources.size, total)}%`,
-      objected: c.objections.size > 0,
-    })),
+    axes,
     // Шкала «лидер» по умолчанию: самый большой лепесток доходит до внешнего
     // кольца (решение пользователя 29.11.2026) — иначе профиль мелкий.
     max: charts.scale === "share" ? total : Math.max(...concepts.map((c) => c.sources.size), 1),
-    vertexLabels: true,
     label: `Методы формообразования: ${concepts.length} понятий`,
   });
+  const spots = radarNodeSpots(axes);
+  const nodes = concepts.map((c, index) => methodNode(c, total, spots[index])).join("");
   const legend = `<ul class="style-legend">${
     supported.map((c) => legendHtml(c, total, "form_method")).join("")
   }</ul>`;
   return `<section class="style-chart" data-axis="form_method"><h3 class="style-chart-title">${
     e(AXIS_SHORT.form_method)
-  }</h3><div class="style-chart-body"><div class="style-chart-figure">${ring}${radar}</div>${
-    legend
-  }</div>${
+  }</h3><div class="style-chart-body"><div class="style-chart-figure">${ring}` +
+    `<div class="style-radar-stage">${radar}${nodes}</div></div>${legend}</div>${
     objectionRows(concepts, "form_method")
   }</section>`;
 }
@@ -331,7 +408,11 @@ function traitChip(concept: AxisConcept, layer: TraitLayer): string {
 function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptions): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
   const groups = new Map<string, { layer: TraitLayer; concepts: AxisConcept[] }>();
-  for (const concept of supported) {
+  // В слое собираются все признаки оси, в том числе те, у которых нет
+  // положительной поддержки: узел радара показывает признаки слоя целиком
+  // (решение пользователя 29.11.2026 — ограничения «первые три и ещё
+  // сколько-то» больше нет).
+  for (const concept of concepts) {
     const layer = traitLayerOf(concept.link.other_id);
     const group = groups.get(layer.key) ?? { layer, concepts: [] };
     group.concepts.push(concept);
@@ -341,7 +422,11 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
   // что-то есть (иначе это пустая категория, а не категория).
   const other = groups.has(OTHER_TRAITS_LAYER.key) ? [OTHER_TRAITS_LAYER] : [];
   const order = [...TRAIT_LAYERS, ...other];
-  const countOf = (layer: TraitLayer): number => groups.get(layer.key)?.concepts.length ?? 0;
+  const allOf = (layer: TraitLayer): AxisConcept[] => groups.get(layer.key)?.concepts ?? [];
+  // Счётчик слоя — число признаков с положительной поддержкой: это и есть
+  // длина луча, и он же виден в узле.
+  const countOf = (layer: TraitLayer): number =>
+    allOf(layer).filter((c) => c.sources.size > 0).length;
   const layerTitle = (layer: TraitLayer, count: number): string =>
     `${layer.fullTitle} — ${count} ${plural(count, "признак", "признака", "признаков")}`;
   const segments: ChartSegment[] = order.filter((layer) => countOf(layer) > 0).map((layer) => {
@@ -364,23 +449,26 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
       order.length
     } слоях`,
   });
+  const axes = order.map((layer): RadarAxis => {
+    const count = countOf(layer);
+    return {
+      key: `layer-${layer.key}`,
+      value: count,
+      title: layerTitle(layer, count),
+      color: layer.color,
+    };
+  });
   const radar = radarSvg({
-    axes: order.map((layer): RadarAxis => {
-      const count = countOf(layer);
-      return {
-        key: `layer-${layer.key}`,
-        value: count,
-        title: layerTitle(layer, count),
-        color: layer.color,
-        label: `${count}`,
-      };
-    }),
+    axes,
     max: charts.scale === "share"
       ? supported.length
       : Math.max(...order.map(countOf), 1),
-    vertexLabels: true,
     label: `Морфологические признаки: ${supported.length} признаков в ${order.length} слоях`,
   });
+  const spots = radarNodeSpots(axes);
+  const nodes = order.map((layer, index) =>
+    traitNode(layer, countOf(layer), allOf(layer), spots[index])
+  ).join("");
   const layers = `<ul class="style-layers">${
     order.map((layer) => {
       const count = countOf(layer);
@@ -393,9 +481,12 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
   }</ul>`;
   return `<section class="style-chart style-chart-traits" data-axis="morphological_trait"><h3 class="style-chart-title">${
     e(AXIS_SHORT.morphological_trait)
-  }</h3>${layers}<div class="style-chart-body"><div class="style-chart-figure">${ring}${radar}</div><ul class="style-traits">${
-    order.flatMap((layer) => (groups.get(layer.key)?.concepts ?? []).map((c) => traitChip(c, layer))).join("")
-  }</ul></div>${
+  }</h3>${layers}<div class="style-chart-body"><div class="style-chart-figure">${ring}` +
+    `<div class="style-radar-stage">${radar}${nodes}</div></div><ul class="style-traits">${
+      order.flatMap((layer) =>
+        allOf(layer).filter((c) => c.sources.size > 0).map((c) => traitChip(c, layer))
+      ).join("")
+    }</ul></div>${
     objectionRows(concepts, "morphological_trait")
   }</section>`;
 }
@@ -494,9 +585,9 @@ function compactSummary(links: Relation[], prefix: string, charts: ChartOptions 
     tier1.push(
       `<section class="style-tier1-item" data-axis="art_epochs"><h3 class="style-tier1-title">${
         e(AXIS_SHORT.art_epochs)
-      }</h3><div class="style-plates">${
+      }</h3><div class="style-tier1-body"><div class="style-plates">${
         epochs.map((c) => plateHtml(c, total, "art_epochs")).join("")
-      }</div></section>`,
+      }</div></div></section>`,
     );
   }
 

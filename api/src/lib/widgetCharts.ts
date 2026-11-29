@@ -120,7 +120,7 @@ function sectorStyle(segment: ChartSegment, thickness: number): string {
  * Ось радарной диаграммы: одно понятие и его доля.
  *
  * Ось — луч из центра; длина луча несёт долю понятия, цвет приходит из
- * данных. Подпись по периферии (`label`) — обычно процент.
+ * данных. Подпись оси живёт в узле поверх диаграммы (`radarNodeSpots`).
  */
 export interface RadarAxis {
   /** Ключ пары «точка ↔ легенда»: одинаковый у точки и у пункта легенды. */
@@ -131,8 +131,6 @@ export interface RadarAxis {
   title: string;
   /** Цвет оси из данных (HEX). Пусто — берётся цвет оси. */
   color?: string;
-  /** Короткая подпись у вершины лепестка (обычно процент). */
-  label?: string;
   /** Оспаривание: знак оси обведён пунктиром (Р2.5). */
   objected?: boolean;
 }
@@ -146,8 +144,6 @@ export interface RadarOptions {
   radius?: number;
   /** Число колец сетки, включая внешнее. */
   rings?: number;
-  /** Подписи у вершин лепестков — решение пользователя 29.11.2026. */
-  vertexLabels?: boolean;
   /** Доступное имя диаграммы. */
   label?: string;
 }
@@ -166,46 +162,51 @@ function radarPoint(radius: number, index: number, total: number): [number, numb
 }
 
 /**
- * Радиус подписи у нулевой оси.
+ * Узел радара — место подписи у вершины оси.
  *
- * У оси без поддержки вершина — в центре, и подписи всех нулевых осей
- * слиплись бы в одну точку. Такую подпись отодвигают по лучу: рядом с
- * центром — значит «ноль», и читать можно.
+ * Подпись стоит у вершины внешнего кольца сетки, а не у самой точки
+ * значения: тогда положение подписи не зависит от долей, подписи разных осей
+ * не наезжают друг на друга, а нулевая ось не сваливается в центр (эталонный
+ * эскиз 29.11.2026).
  */
-const ZERO_LABEL_RADIUS = 9;
+export interface RadarNodeSpot {
+  /** Ключ оси — он же ключ пары «точка ↔ подпись». */
+  key: string;
+  /** Смещение узла от центра схемы в долях её размера (для расчёта в CSS). */
+  dx: number;
+  dy: number;
+  /** Выравнивание подписи по горизонтали: по центру, вправо, влево. */
+  anchor: "middle" | "start" | "end";
+  /** Выравнивание подписи по вертикали: над узлом, по центру, под узлом. */
+  valign: "bottom" | "middle" | "top";
+}
 
 /**
- * Место подписи у вершины лепестка.
+ * Места подписей у вершин внешнего кольца радара.
  *
- * Решение пользователя 29.11.2026: текстовые подписи стоят у вершин, а не
- * висят на внешней окружности — у вершины сразу видно, сколько лепестков
- * стоит. В правой половине диаграммы подпись пишется справа от вершины, в
- * левой — слева. Луч строго вверх или вниз: подпись встаёт над вершиной или
- * под ней, чтобы не наезжать на соседние лепестки.
- *
- * `share` — доля оси: у нулевой оси вершина в центре, и подпись отодвигается
- * по лучу (см. `ZERO_LABEL_RADIUS`).
+ * Угол оси считается от двенадцати часов по часовой стрелке, как у самой
+ * диаграммы: ось №0 — верхняя. Подпись верхней вершины выравнивается по
+ * центру и стоит над ней, боковые — по краям диаграммы (в правой половине
+ * справа, в левой слева), нижние — под узлом.
  */
-function radarLabelSpot(
-  point: [number, number],
-  ray: [number, number],
-  share: number,
-): {
-  x: number;
-  y: number;
-  anchor: "start" | "end" | "middle";
-  baseline: "auto" | "hanging" | "central";
-} {
-  const [gx, gy] = ray;
-  const gap = 2.8;
-  const base: [number, number] = share <= 0
-    ? [CENTER + ZERO_LABEL_RADIUS * gx, CENTER + ZERO_LABEL_RADIUS * gy]
-    : point;
-  if (gx > 0.25) return { x: base[0] + gap, y: base[1], anchor: "start", baseline: "central" };
-  if (gx < -0.25) return { x: base[0] - gap, y: base[1], anchor: "end", baseline: "central" };
-  return gy < 0
-    ? { x: base[0], y: base[1] - gap - 1.4, anchor: "middle", baseline: "auto" }
-    : { x: base[0], y: base[1] + gap + 1.4, anchor: "middle", baseline: "hanging" };
+export function radarNodeSpots(axes: { key: string }[], radius = 34): RadarNodeSpot[] {
+  const total = axes.length;
+  if (!total) return [];
+  const share = radius / 100;
+  return axes.map((axis, index) => {
+    const angle = ((index * 360) / total - 90) * (Math.PI / 180);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return {
+      key: axis.key,
+      dx: Number((share * cos).toFixed(4)),
+      dy: Number((share * sin).toFixed(4)),
+      anchor: cos > 0.25 ? "start" : cos < -0.25 ? "end" : "middle",
+      // Порог 0,55: луч, ушедший от вертикали больше чем на треть, подпись
+      // стоит над узлом или под ним, а не сбоку от него.
+      valign: sin < -0.55 ? "bottom" : sin > 0.55 ? "top" : "middle",
+    };
+  });
 }
 
 /**
@@ -269,9 +270,11 @@ export function radarSvg(options: RadarOptions): string {
       points[0].point[0].toFixed(2)
     }" y2="${points[0].point[1].toFixed(2)}"/>`;
 
-  // Точки осей и подписи у вершин лепестков.
+  // Точки осей. Подписи у вершин — не в SVG, а отдельными узлами поверх
+  // диаграммы (`radarNodeSpots`): в узле живёт название понятия со ссылкой,
+  // а SVG-текст не умеет переноситься и обрезается по краю схемы.
   const marks: string[] = [];
-  for (const { axis, index, point, share } of points) {
+  for (const { axis, point } of points) {
     const color = axis.color ? ` style="--chart-color:${axis.color}"` : "";
     const data = ` data-chart-key="${e(axis.key)}"`;
     const title = `<title>${e(axis.title)}</title>`;
@@ -284,16 +287,6 @@ export function radarSvg(options: RadarOptions): string {
         `<circle class="chart-radar-objection" cx="${point[0].toFixed(2)}" cy="${point[1].toFixed(2)}" r="4" fill="none"${data}></circle>`,
       );
     }
-    // Подпись у вершины: короткий текст (обычно процент) рядом с точкой.
-    if (!options.vertexLabels) continue;
-    const text = axis.label ?? "";
-    if (!text) continue;
-    const spot = radarLabelSpot(point, radarRay(index, total), share);
-    marks.push(
-      `<g class="chart-radar-label"${color}${data} aria-hidden="true">` +
-      `<text x="${spot.x.toFixed(2)}" y="${spot.y.toFixed(2)}" text-anchor="${spot.anchor}" ` +
-      `dominant-baseline="${spot.baseline}">${e(text)}</text></g>`,
-    );
   }
 
   return `<svg class="chart-radar" viewBox="0 0 100 100" role="img" focusable="false"${

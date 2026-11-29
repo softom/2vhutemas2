@@ -6,12 +6,15 @@
 то, что видит читатель:
 
   - радар — основная схема по умолчанию, кольца переключаются и обратно;
-  - подписи стоят у вершин лепестков: справа в правой половине диаграммы,
-    слева в левой, а сама диаграмма — по центру ячейки;
+  - подписи стоят в узлах радара: узел — у вершины своей оси на внешнем
+    кольце, справа в правой половине диаграммы, слева в левой, а сама
+    диаграмма смещена вправо (центр около 54% ширины слота);
+  - узлы одного радара не наезжают друг на друга, заголовок оси стоит в
+    левом верхнем углу секции;
   - сводка на профиле Гаосюна (2 направления, 6 методов, 9 признаков) укладывается
     в планку высоты;
-  - ярус 2 — двумя рядами (методы над признаками), в каждом ряду диаграмма
-    слева, список справа; названия не обрезаются никогда;
+  - ярус 2 — двумя рядами (методы над признаками); названия не обрезаются
+    никогда, все признаки слоя показаны;
   - горизонтального переполнения нет;
   - подсветка пары «сектор ↔ легенда» работает (наведение и фокус);
   - переключатель профиля в заголовке раскрывает и свертывает профиль, а сам
@@ -36,12 +39,13 @@ ROOT = Path(__file__).parents[1]
 OLD_HEIGHT_DESKTOP = 425
 OLD_HEIGHT_MOBILE = 679
 # Решение пользователя 28.11.2026: названия не обрезаются, высота экономится
-# компоновкой. Решение 29.11.2026: радар — основная схема, поэтому планка
-# смещена на радарную раскладку (диаграмма слева, текст сплошным потоком):
-# 558 px на слоте 660 px и 475 px на слоте 390 px. Кольцевой вариант (306 и
-# 443 px) остаётся нижней границей «худшего случая» по высоте.
-MAX_DESKTOP = 600
-MAX_MOBILE = 520
+# компоновкой. Решение 29.11.2026: радар — основная схема. Эталон 29.11.2026
+# (позже): подписи стоят в узлах радара, поэтому блок стал шире, а список
+# названий ушёл из раскладки — на широком слоте 571 px (было 558), на узком
+# слот подписи уходят под диаграмму списком: 770 px (было 475). Планка —
+# страховка от расползания, а не цель.
+MAX_DESKTOP = 620
+MAX_MOBILE = 820
 # После правки 28.11.2026 направление — список плашек: колец два (методы и
 # признаки), секторов 6 + 4, пунктов легенды 6. Слои признаков — все пять
 # физических слоёв реестра, включая пустые (решение пользователя 29.11.2026:
@@ -130,7 +134,7 @@ async def measure(page, width: int) -> dict:
         };
         const toggle = document.querySelector('[data-widget-profile-toggle]');
         const names = [...widget.querySelectorAll(
-            '.style-legend-link, .style-trait-link, .style-plate-link')];
+            '.style-legend-link, .style-trait-link, .style-plate-link, .style-radar-link')];
         const box = widget.getBoundingClientRect();
         const clipped = names.filter((el) => {
             const rects = el.getClientRects();
@@ -153,39 +157,63 @@ async def measure(page, width: int) -> dict:
             rings: document.querySelectorAll('.chart-ring').length,
             radars: document.querySelectorAll('.chart-radar').length,
             radarDots: document.querySelectorAll('.chart-radar-dot').length,
-            radarLabels: document.querySelectorAll('.chart-radar-label').length,
+            nodes: document.querySelectorAll('.style-radar-node').length,
+            nodeLinks: document.querySelectorAll('.style-radar-node .style-radar-link').length,
             traitAxes: document.querySelectorAll('.chart-radar-dot[data-chart-key^="layer-"]').length,
             emptyLayers: [...document.querySelectorAll('.style-layer-item')].filter((li) =>
                 li.querySelector('.style-layer-count')?.textContent.trim() === '0').length,
-            labelSpots: [...document.querySelectorAll('.chart-radar-label')].map((g) => {
-                const text = g.querySelector('text');
-                const dot = document.querySelector(
-                    '.chart-radar-dot[data-chart-key="' + CSS.escape(g.dataset.chartKey) + '"]');
-                if (!text || !dot) return null;
+            // Узлы: где стоит подпись и совпадает ли её якорь с вершиной оси.
+            nodeSpots: [...document.querySelectorAll('.style-radar-node')].map((n) => {
+                const cs = getComputedStyle(n);
+                const stage = n.closest('.style-radar-stage');
+                const sb = stage.getBoundingClientRect();
+                const rb = stage.querySelector('.chart-radar').getBoundingClientRect();
+                const dx = Number(n.style.getPropertyValue('--dx'));
+                const dy = Number(n.style.getPropertyValue('--dy'));
+                const b = n.getBoundingClientRect();
                 return {
-                    key: g.dataset.chartKey,
-                    value: text.textContent,
-                    anchor: text.getAttribute('text-anchor'),
-                    lx: Number(text.getAttribute('x')),
-                    ly: Number(text.getAttribute('y')),
-                    dx: Number(dot.getAttribute('cx')),
-                    dy: Number(dot.getAttribute('cy')),
+                    key: n.dataset.chartKey,
+                    anchor: n.dataset.anchor,
+                    valign: n.dataset.valign,
+                    align: cs.textAlign,
+                    ax: Math.round(sb.left + parseFloat(cs.left)),
+                    ay: Math.round(sb.top + parseFloat(cs.top)),
+                    vx: Math.round(rb.left + rb.width * (0.5 + dx)),
+                    vy: Math.round(rb.top + rb.height * (0.5 + dy)),
+                    l: Math.round(b.left), t: Math.round(b.top),
+                    r: Math.round(b.right), b: Math.round(b.bottom),
                 };
-            }).filter(Boolean),
-            radarCentered: (() => {
+            }),
+            // Заголовок оси — в левом верхнем углу секции.
+            titleSpots: [...document.querySelectorAll('.style-chart-title')].map((t) => {
+                const b = t.getBoundingClientRect();
+                const s = t.closest('.style-chart').getBoundingClientRect();
+                return {
+                    x: Math.round(b.left - s.left), y: Math.round(b.top - s.top),
+                    w: Math.round(b.width), h: Math.round(b.height),
+                };
+            }),
+            // Смещение центра радара вправо от середины ячейки, в процентах.
+            radarShift: (() => {
                 const figure = document.querySelector('.style-chart-figure');
                 const radar = figure?.querySelector('.chart-radar');
                 if (!figure || !radar) return null;
                 const f = figure.getBoundingClientRect();
                 const r = radar.getBoundingClientRect();
-                return Math.round(Math.abs((r.left + r.width / 2) - (f.left + f.width / 2)));
+                return Math.round(((r.left + r.width / 2) - (f.left + f.width / 2)) / f.width * 100);
+            })(),
+            // Узкий слот: подписи уходят под диаграмму списком, узлы не стоят
+            // у вершин (эталон допускает такой переход на узкой ширине).
+            compact: (() => {
+                const stage = document.querySelector('.style-radar-stage');
+                return stage ? getComputedStyle(stage).display === 'flex' : false;
             })(),
             sectors: document.querySelectorAll('.chart-ring-sector').length,
             visibleFigure: (() => {
                 const figure = document.querySelector('.style-chart-figure');
                 if (!figure) return '';
                 return figure.querySelector('.chart-radar') &&
-                    getComputedStyle(figure.querySelector('.chart-radar')).display !== 'none'
+                    figure.querySelector('.chart-radar').checkVisibility()
                     ? 'radar'
                     : 'ring';
             })(),
@@ -266,8 +294,8 @@ async def check_chart_switch(page, label: str) -> list[str]:
         const ringEl = figure?.querySelector('.chart-ring');
         return {
             checked: document.querySelector('.style-chart-choice[data-style-chart="radar"]')?.checked ?? false,
-            radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
-            ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+            radar: radarEl ? radarEl.checkVisibility() : false,
+            ring: ringEl ? ringEl.checkVisibility() : false,
         };
     }""")
     if not (radar["checked"] and radar["radar"] and not radar["ring"]):
@@ -279,8 +307,8 @@ async def check_chart_switch(page, label: str) -> list[str]:
         const radarEl = figure?.querySelector('.chart-radar');
         const ringEl = figure?.querySelector('.chart-ring');
         return {
-            radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
-            ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+            radar: radarEl ? radarEl.checkVisibility() : false,
+            ring: ringEl ? ringEl.checkVisibility() : false,
         };
     }""")
     if back["radar"] or not back["ring"]:
@@ -331,8 +359,8 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
             const radarEl = figure?.querySelector('.chart-radar');
             const ringEl = figure?.querySelector('.chart-ring');
             return {
-                radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
-                ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+                radar: radarEl ? radarEl.checkVisibility() : false,
+                ring: ringEl ? ringEl.checkVisibility() : false,
             };
         }""")
         if switched["radar"] or not switched["ring"]:
@@ -344,8 +372,8 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
             const radarEl = figure?.querySelector('.chart-radar');
             const ringEl = figure?.querySelector('.chart-ring');
             return {
-                radar: radarEl ? getComputedStyle(radarEl).display !== 'none' : false,
-                ring: ringEl ? getComputedStyle(ringEl).display !== 'none' : false,
+                radar: radarEl ? radarEl.checkVisibility() : false,
+                ring: ringEl ? ringEl.checkVisibility() : false,
             };
         }""")
         if not back["radar"] or back["ring"]:
@@ -414,35 +442,47 @@ async def main() -> int:
                     problems.append(
                         f"{label}: по умолчанию видна не радарная схема — {info['visibleFigure']}"
                     )
-                # Подписи у вершин лепестков: столько же, сколько точек, и каждая
-                # стоит у своей вершины — справа в правой половине, слева в левой
-                # (решение пользователя 29.11.2026).
-                if info["radarLabels"] != info["radarDots"]:
+                # Подписи — в узлах радара: узлов столько же, сколько точек,
+                # и каждый узел стоит у вершины своей оси на внешнем кольце
+                # (эталон 29.11.2026). На узком слоте подписи уходят под
+                # диаграмму списком — там проверять место нечего.
+                if info["nodes"] != info["radarDots"]:
                     problems.append(
-                        f"{label}: подписей у вершин {info['radarLabels']}, точек {info['radarDots']}"
+                        f"{label}: узлов {info['nodes']}, точек {info['radarDots']}"
                     )
-                for spot in info["labelSpots"]:
-                    distance = ((spot["lx"] - spot["dx"]) ** 2 + (spot["ly"] - spot["dy"]) ** 2) ** 0.5
-                    if spot["dx"] == 50 and spot["dy"] == 50:
-                        # Нулевая ось: вершина в центре, подпись отодвинута по
-                        # лучу, иначе нули слиплись бы в одну точку.
-                        if distance < 8:
+                if not info["compact"]:
+                    for spot in info["nodeSpots"]:
+                        if abs(spot["ax"] - spot["vx"]) > 1 or abs(spot["ay"] - spot["vy"]) > 1:
                             problems.append(
-                                f"{label}: подпись нулевой оси у самого центра — {distance:.1f}"
+                                f"{label}: узел {spot['key']} не у вершины — "
+                                f"({spot['ax']},{spot['ay']}) против ({spot['vx']},{spot['vy']})"
                             )
-                    elif distance > 6:
-                        problems.append(
-                            f"{label}: подпись {spot['value']} не у вершины — {distance:.1f}"
-                        )
-                    if spot["anchor"] == "start" and spot["lx"] <= spot["dx"]:
-                        problems.append(f"{label}: подпись {spot['value']} справа не справа")
-                    if spot["anchor"] == "end" and spot["lx"] >= spot["dx"]:
-                        problems.append(f"{label}: подпись {spot['value']} слева не слева")
-                # Диаграмма стоит по центру ячейки.
-                if info["radarCentered"] is None or info["radarCentered"] > 1:
-                    problems.append(
-                        f"{label}: радар не по центру ячейки — {info['radarCentered']}"
-                    )
+                        if spot["anchor"] == "start" and spot["ax"] < spot["vx"]:
+                            problems.append(f"{label}: узел {spot['key']} справа не справа")
+                        if spot["anchor"] == "end" and spot["ax"] > spot["vx"]:
+                            problems.append(f"{label}: узел {spot['key']} слева не слева")
+                    # Узлы одного радара не наезжают друг на друга.
+                    by_stage: dict[tuple, list] = {}
+                    for spot in info["nodeSpots"]:
+                        by_stage.setdefault((spot["l"], spot["t"]), []).append(spot)
+                    for spots in by_stage.values():
+                        for i in range(len(spots)):
+                            for j in range(i + 1, len(spots)):
+                                a, b = spots[i], spots[j]
+                                overlap_x = min(a["r"], b["r"]) - max(a["l"], b["l"])
+                                overlap_y = min(a["b"], b["b"]) - max(a["t"], b["t"])
+                                if overlap_x > 4 and overlap_y > 4:
+                                    problems.append(
+                                        f"{label}: узлы {a['key']} и {b['key']} наложены "
+                                        f"({overlap_x}×{overlap_y} px)"
+                                    )
+                    # Диаграмма смещена вправо от середины ячейки (центр около 54%).
+                    if info["radarShift"] is None or not (2 <= info["radarShift"] <= 6):
+                        problems.append(f"{label}: радар не смещён вправо — {info['radarShift']}")
+                # Заголовок оси — в левом верхнем углу секции.
+                for spot in info["titleSpots"]:
+                    if spot["x"] > 2 or spot["y"] > 20:
+                        problems.append(f"{label}: заголовок оси не в углу — {spot}")
                 # Пустые слои не прячем: радар признаков держит все слои
                 # реестра, иначе он сходится к одной оси и ломается.
                 if info["traitAxes"] < EXPECT_LAYERS:
