@@ -175,6 +175,7 @@ async def measure(page, width: int) -> dict:
                     key: n.dataset.chartKey,
                     anchor: n.dataset.anchor,
                     valign: n.dataset.valign,
+                    axis: n.closest('.style-chart')?.dataset.axis ?? '',
                     align: cs.textAlign,
                     ax: Math.round(sb.left + parseFloat(cs.left)),
                     ay: Math.round(sb.top + parseFloat(cs.top)),
@@ -182,15 +183,29 @@ async def measure(page, width: int) -> dict:
                     vy: Math.round(rb.top + rb.height * (0.5 + dy)),
                     l: Math.round(b.left), t: Math.round(b.top),
                     r: Math.round(b.right), b: Math.round(b.bottom),
+                    // Отступ подписи от верха секции — его сравнивают с отступом
+                    // заголовка оси: первая строка подписи встаёт на первую строку
+                    // заголовка (эталон 29.11.2026).
+                    topFromChart: Math.round(
+                        b.top - n.closest('.style-chart').getBoundingClientRect().top),
+                    centerX: Math.round(b.left + b.width / 2),
                 };
             }),
             // Заголовок оси — в левом верхнем углу секции.
             titleSpots: [...document.querySelectorAll('.style-chart-title')].map((t) => {
                 const b = t.getBoundingClientRect();
                 const s = t.closest('.style-chart').getBoundingClientRect();
+                const cs = getComputedStyle(t);
+                const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
                 return {
+                    axis: t.closest('.style-chart')?.dataset.axis ?? '',
                     x: Math.round(b.left - s.left), y: Math.round(b.top - s.top),
                     w: Math.round(b.width), h: Math.round(b.height),
+                    // Слово не рвётся посреди: при `overflow-wrap: normal`
+                    // слишком длинное слово вылезло бы за колонку.
+                    overflow: Math.round(t.scrollWidth - t.clientWidth),
+                    lines: Math.round(b.height / line),
+                    text: t.textContent.trim(),
                 };
             }),
             // Смещение центра радара вправо от середины ячейки, в процентах.
@@ -452,15 +467,43 @@ async def main() -> int:
                     )
                 if not info["compact"]:
                     for spot in info["nodeSpots"]:
-                        if abs(spot["ax"] - spot["vx"]) > 1 or abs(spot["ay"] - spot["vy"]) > 1:
-                            problems.append(
-                                f"{label}: узел {spot['key']} не у вершины — "
-                                f"({spot['ax']},{spot['ay']}) против ({spot['vx']},{spot['vy']})"
-                            )
+                        if spot["valign"] == "bottom":
+                            # Верхняя подпись стоит на линии заголовка оси и не
+                            # наезжает на вершину (эталон 29.11.2026).
+                            if abs(spot["centerX"] - spot["vx"]) > 2:
+                                problems.append(
+                                    f"{label}: верхняя подпись {spot['key']} не по центру вершины — "
+                                    f"{spot['centerX']} против {spot['vx']}"
+                                )
+                            if spot["b"] > spot["vy"] + 2:
+                                problems.append(
+                                    f"{label}: верхняя подпись {spot['key']} накрыла вершину — "
+                                    f"{spot['b']} против {spot['vy']}"
+                                )
+                        else:
+                            if abs(spot["ax"] - spot["vx"]) > 1 or abs(spot["ay"] - spot["vy"]) > 1:
+                                problems.append(
+                                    f"{label}: узел {spot['key']} не у вершины — "
+                                    f"({spot['ax']},{spot['ay']}) против ({spot['vx']},{spot['vy']})"
+                                )
                         if spot["anchor"] == "start" and spot["ax"] < spot["vx"]:
                             problems.append(f"{label}: узел {spot['key']} справа не справа")
                         if spot["anchor"] == "end" and spot["ax"] > spot["vx"]:
                             problems.append(f"{label}: узел {spot['key']} слева не слева")
+                    # Первая строка верхней подписи — на первой строке заголовка
+                    # оси: обе начинаются от верха секции на одном отступе.
+                    titles = {t["axis"]: t for t in info["titleSpots"]}
+                    for spot in info["nodeSpots"]:
+                        if spot["valign"] != "bottom":
+                            continue
+                        title = titles.get(spot["axis"])
+                        if not title:
+                            continue
+                        if abs(spot["topFromChart"] - title["y"]) > 2:
+                            problems.append(
+                                f"{label}: верхняя подпись {spot['key']} не на линии заголовка — "
+                                f"{spot['topFromChart']} против {title['y']}"
+                            )
                     # Узлы одного радара не наезжают друг на друга.
                     by_stage: dict[tuple, list] = {}
                     for spot in info["nodeSpots"]:
@@ -483,6 +526,16 @@ async def main() -> int:
                 for spot in info["titleSpots"]:
                     if spot["x"] > 2 or spot["y"] > 20:
                         problems.append(f"{label}: заголовок оси не в углу — {spot}")
+                    # Слово не рвётся посреди (эталон 29.11.2026: заголовок —
+                    # «МЕТОД ФОРМООБРАЗОВАНИЯ» двумя строками, слова целиком).
+                    if spot["overflow"] > 1:
+                        problems.append(
+                            f"{label}: слово в заголовке вылезло за колонку — {spot}"
+                        )
+                    if spot["lines"] > 2:
+                        problems.append(
+                            f"{label}: заголовок в {spot['lines']} строки — {spot}"
+                        )
                 # Пустые слои не прячем: радар признаков держит все слои
                 # реестра, иначе он сходится к одной оси и ломается.
                 if info["traitAxes"] < EXPECT_LAYERS:

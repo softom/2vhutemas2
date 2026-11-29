@@ -453,6 +453,15 @@ dialog.widget-dialog::backdrop {
    слота, и слева остаётся место длинным русским названиям. Заголовок оси
    уходит в левый верхний угол секции — на одну линию с верхними подписями
    радара, без пустой строки над диаграммой. */
+/* Колонка заголовка оси: ею ограничена и верхняя подпись радара, чтобы подпись
+   не наезжала на заголовок. Ширина берётся от эскиза 29.11.2026: «ФОРМООБРАЗОВАНИЯ»
+   и «МОРФОЛОГИЧЕСКИЙ» помещаются в строки целиком. */
+.style-analysis .style-chart {
+  --style-radar-title-col: 9.25rem;
+  /* Отступ заголовка оси от верха секции — по нему же встаёт верхняя подпись
+     радара, чтобы они стояли на одной линии (эталон 29.11.2026). */
+  --style-radar-title-top: .8rem;
+}
 .style-analysis .style-chart-figure {
   /* Сторона схемы, поля под подписи сверху и снизу, центр по ширине слота. */
   --style-radar-size: 165px;
@@ -464,6 +473,10 @@ dialog.widget-dialog::backdrop {
   --style-radar-gap-x: .4rem;
   --style-radar-gap-y: 1rem;
 }
+/* Радар признаков: верхняя подпись — слой со всеми признаками, она длиннее
+   названия понятия, поэтому сверху поля больше — подпись не налезает на
+   вершину (эталон 29.11.2026). */
+.style-analysis .style-chart-traits .style-chart-figure { --style-radar-pad-top: 3.2rem; }
 .style-analysis .style-radar-stage {
   position: relative; width: 100%;
   height: calc(var(--style-radar-size) + var(--style-radar-pad-top) + var(--style-radar-pad-bottom));
@@ -495,7 +508,12 @@ dialog.widget-dialog::backdrop {
 }
 .style-analysis .style-radar-node[data-anchor="middle"] {
   text-align: center;
-  max-width: min(calc(92% - .5rem), calc(108% - 14rem));
+  /* Подпись верхней вершины идёт от вершины по центру: ширину задаёт само
+     содержимое, иначе доля «25%» уходит на отдельную строку (эталон
+     29.11.2026 — доля стоит в конце названия). Слева подпись не заходит на
+     заголовок оси: колонка заголовка вычтена из ширины. */
+  width: max-content;
+  max-width: min(calc(92% - .5rem), calc(108% - 2 * var(--style-radar-title-col)));
 }
 /* Выравнивание узла относительно вершины: верхняя подпись — над вершиной и по
    центру, боковые — по краям диаграммы, нижние — под узлом. Смещение считается
@@ -512,6 +530,14 @@ dialog.widget-dialog::backdrop {
 }
 .style-analysis .style-radar-node[data-valign="middle"] { --ty: -50%; }
 .style-analysis .style-radar-node[data-valign="top"] { --ty: .3rem; }
+/* Верхняя подпись стоит на одной линии с заголовком оси: обе начинаются на
+   одном отступе от верха секции (эталон 29.11.2026). Низ подписи зависит от
+   числа строк, поэтому у радара признаков сверху поля больше — подпись слоя
+   с признаками длиннее, чем название понятия. */
+.style-analysis .style-radar-node[data-valign="bottom"] {
+  top: var(--style-radar-title-top, .8rem);
+  --ty: 0;
+}
 
 /* Содержимое узла: название слоя — цветом слоя, название понятия — текстом,
    доля — цветом понятия из данных, оспаривание — цветом отрицания (Р2.5). */
@@ -539,7 +565,12 @@ dialog.widget-dialog::backdrop {
   position: relative;
 }
 .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-chart-title {
-  position: absolute; top: .8rem; inset-inline-start: 0; margin: 0; max-width: 6.5rem;
+  position: absolute; top: var(--style-radar-title-top, .8rem); inset-inline-start: 0; margin: 0;
+  max-width: var(--style-radar-title-col);
+  /* Слово не рвётся посреди: `overflow-wrap: anywhere` наследуется от карточки
+     (styles.css), и заголовок рассыпался на «ФОРМООБРАЗО / ВАНИЯ». Эталон
+     29.11.2026: заголовок — двумя строками, слова целиком, без обрезки. */
+  overflow-wrap: normal; word-break: normal; hyphens: none;
 }
 .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-chart-body {
   grid-template-columns: minmax(0, 1fr);
@@ -562,7 +593,7 @@ dialog.widget-dialog::backdrop {
     position: static; transform: none; margin: 0 auto; width: 125px; height: 125px;
   }
   .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-node {
-    position: static; transform: none; max-width: none; text-align: start;
+    position: static; transform: none; max-width: none; width: auto; text-align: start;
   }
   /* Перенос по «/» снимается: в списке под диаграммой название идёт строкой. */
   .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-node br {
