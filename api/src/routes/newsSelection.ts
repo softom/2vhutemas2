@@ -106,7 +106,7 @@ export async function selectionCardsHtml() {
       "</ul><ul>" + story.data.arguments.map((a) => "<li>" + escape(a.text) + "</li>").join("") +
       "</ul></details>";
   });
-  return cards.join("");
+  return cards.join("") || (state ? "<p>В очереди пока нет историй.</p>" : "<p>Очередь ещё не сформирована.</p>");
 }
 selection.get("/preview", async (c) => {
   c.header("Cache-Control", "private, no-store");
@@ -125,7 +125,8 @@ selection.get("/", async (c) => {
       history: (await read<Entry[]>(memory + "/" + id + ".json", [])).map((x) => x.event),
     })),
   );
-  return c.json({ categories, rows });
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ categories, rows, queueReady: state !== null });
 });
 selection.get("/history", async (c) => {
   const rows: Entry[] = [];

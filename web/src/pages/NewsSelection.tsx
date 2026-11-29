@@ -62,6 +62,7 @@ interface Row {
   }[];
 }
 interface Feed {
+  queueReady: boolean;
   categories: { id: string; short_title: string; color: string }[];
   rows: Row[];
 }
@@ -366,9 +367,11 @@ export default function NewsSelection({ allowed }: { allowed: boolean }) {
           </label>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">Ошибка загрузки очереди. <button onClick={() => reload().catch(e => fail(String(e)))}>Повторить</button></p>}
       {!feed && !error && <p>Загрузка…</p>}
-      {rows?.length === 0 && <p>Историй по этим фильтрам нет.</p>}
+      {!error && feed && rows?.length === 0 && <p>{feed.queueReady === false
+        ? "Очередь ещё не сформирована."
+        : cat ? "Историй по этим фильтрам нет." : "В очереди пока нет историй."}</p>}
       {rows?.map((r) => (
         <Card
           key={[r.story.uid, r.story.version, r.history.length].join("/")}
