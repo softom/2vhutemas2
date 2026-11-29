@@ -197,6 +197,7 @@ def modern_construction(fetcher):
         yield dict(url=url, text=abstract, published_at=None, media=[], urls=[pdf] if pdf else [],
                    access="abstract_only" if abstract else "unavailable",
                    metadata=dict(title=fields["citation_title"], doi=fields["citation_doi"],
+                                 language=fields.get("DC.Language"),
                                  publication_date=fields["DC.Date.issued"], license=fields.get("DC.Rights"),
                                  journal=fields.get("citation_journal_title"),
                                  authors=[m["content"] for m in doc.select('meta[name="citation_author"][content]')]))
