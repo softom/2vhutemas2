@@ -9,7 +9,7 @@ import type { SearchIdentity } from "./researchQueries.ts";
 import type { Caller } from "./aiJournal.ts";
 type Row = Record<string, any>;
 type Options = {
-  identity: SearchIdentity;
+  identity: SearchIdentity & {year?: string | number | null};
   set: Row;
   sources: Row[];
   previous?: Row;
@@ -20,21 +20,41 @@ type Options = {
   save: (result: Row, sources?: Row[]) => Promise<void>;
   aliases: string[];
 };
+const maxRounds = 6;
+export function styleStopReason(round: number, coverage: ReturnType<typeof combinedStyleCoverage>, relevant: number, year?: string | number | null) {
+  if (coverage.sufficient) return "Все пороги N/M достигнуты";
+  if (round > 1 && relevant === 0) return "Недобор: новые релевантные источники исчерпаны на раунде " + round;
+  if (round >= maxRounds) return "Недобор: исчерпан лимит 6 раундов";
+  if (round >= 3 && Number(year) >= 2010 && coverage.deficient_axes.length === 1 &&
+      coverage.deficient_axes[0] === "art_epochs" && coverage.axes[0].weighted_sources === 0)
+    return "Добор остановлен: для объекта с 2010 года после третьего раунда нет свидетельств по эпохе";
+  return "";
+}
 export async function runStyleRounds(o: Options): Promise<Row> {
   const { set, progress } = o;
-  const prev = o.previous?.task_id === set.task.id ? o.previous : undefined;
+  let prev = o.previous?.task_id === set.task.id ? o.previous : undefined;
   if (prev && !prev.cycle && prev.failed_parts > 0) {
     throw Error(
       "В прежнем исследовании остались необработанные части. Сначала нажмите «Доделать».",
     );
+  }
+  // Reopen a legacy three-round limit once, retaining its complete evidence.
+  if (prev?.cycle?.finished && prev.cycle.round === 3 && !prev.cycle.max_rounds) {
+    const coverage = combinedStyleCoverage(o.published, prev.proposals, o.sources, set.task);
+    const reason = styleStopReason(3, coverage, prev.cycle.history.at(-1)?.relevant_sources ?? 0, o.identity.year);
+    if (!reason) prev = {...prev, cycle: {...prev.cycle, finished:false, round:4,
+      max_rounds:maxRounds, batch:null, queries:null, round_complete:false,
+      baseCount:prev.proposals.length, baseReceived:prev.received, baseRejected:prev.rejected,
+      baseRejectCount:prev.rejected_proposals.length}};
   }
   if (
     prev?.cycle?.finished && (prev.cycle.known_uids || []).length === o.sources.length &&
     o.sources.every((s) => prev.cycle.known_uids.includes(s.source_uid))
   ) return o.published?{...prev,coverage:combinedStyleCoverage(o.published,prev.proposals,o.sources,set.task)}:prev;
   const continuing = prev?.cycle && !prev.cycle.finished;
-  const cycle: Row = continuing ? structuredClone(prev.cycle) : {
+  const cycle: Row = continuing && prev ? structuredClone(prev.cycle) : {
     round: 1,
+    max_rounds: maxRounds,
     history: [],
     seen: prev?.cycle?.known_uids || [],
     aliases: [...o.aliases],
@@ -47,7 +67,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
   let sources = o.sources;
   let proposals: Row[] = (prev?.proposals || []).slice(0, cycle.baseCount);
   let rejectedRows: Row[] = (prev?.rejected_proposals || []).slice(0, cycle.baseRejectCount);
-  let partial = continuing && (prev.failed_parts || cycle.round_complete)
+  let partial = prev && continuing && (prev.failed_parts || cycle.round_complete)
     ? {
       ...prev,
       proposals: prev.proposals.slice(cycle.baseCount),
@@ -103,7 +123,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
         batch = firstStyleSources(eligible().filter((s) => !seen.has(s.source_uid)), [], names());
       } else {
         const coverage=combinedStyleCoverage(o.published,proposals,sources,set.task);
-        const targets=coverage.deficient_axes.filter(axis=>round===2||axis==="art_epochs"||axis==="art_styles");
+        const targets=coverage.deficient_axes;
         if(JSON.stringify(cycle.target)!==JSON.stringify(targets))cycle.queries=null;
         cycle.target=targets;
         if(!cycle.target.length){
@@ -143,11 +163,11 @@ export async function runStyleRounds(o: Options): Promise<Row> {
     progress({
       phase: "Раунд " + round + ": анализ " + batch.length + " источников",
       done: round - 1,
-      total: 3,
+      total: maxRounds,
     });
     const plan = analysisPlan(batch, set, names(), o.depth);
     for(const exclusion of plan.summary.excluded_offices){
-      progress({phase:'Исключена страница другого бюро: '+exclusion.office+' · '+exclusion.url,done:round-1,total:3});
+      progress({phase:'Исключена страница другого бюро: '+exclusion.office+' · '+exclusion.url,done:round-1,total:maxRounds});
     }
     const r: Row = cycle.round_complete && partial
       ? partial
@@ -207,7 +227,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
         progress({
           phase: "Найдены варианты названия: " + discovered.join(", "),
           done: 0,
-          total: 3,
+          total: maxRounds,
         });
       }
     }
@@ -221,21 +241,13 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       accepted: r.proposals.length,
       coverage: merged.coverage,
     });
-    const target = round === 1
-      ? deficient
-      : deficient.filter((a) => a === "art_epochs" || a === "art_styles");
-    if (round === 3 || !target.length) {
-      const reason = deficient.length
-        ? "После раунда " + round + " недостаточно свидетельств: " +
-          merged.coverage.axes.filter((a) => !a.sufficient).map((a) =>
-            a.axis + " " + a.weighted_sources + "/" + a.min_sources + " ист., " + a.concepts + "/" +
-            a.min_concepts + " пон."
-          ).join("; ")
-        : "Все пороги N/M достигнуты";
+    const target = deficient;
+    const reason = styleStopReason(round, merged.coverage, plan.summary.relevant_sources, o.identity.year);
+    if (reason) {
       progress({ phase: reason, done: round, total: round });
       return {
         ...merged,
-        cycle: { ...cycle, known_uids: sources.map((s) => s.source_uid), finished: true, reason },
+        cycle: { ...cycle, max_rounds: maxRounds, known_uids: sources.map((s) => s.source_uid), finished: true, reason },
         warnings: [...r.warnings, reason],
       };
     }

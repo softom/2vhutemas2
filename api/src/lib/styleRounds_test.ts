@@ -1,5 +1,5 @@
 import { runStyleRounds } from "./styleRounds.ts";
-Deno.test("Round-three checkpoint keeps paid proposals and incidental axes without resending the batch", async () => {
+Deno.test("Final checkpoint keeps paid proposals and incidental axes without resending the batch", async () => {
   const task = {
     id: "task",
     n_epoch: 2,
@@ -32,7 +32,7 @@ Deno.test("Round-three checkpoint keeps paid proposals and incidental axes witho
     warnings: [],
     failed_parts: 0,
     cycle: {
-      round: 3,
+      round: 6,
       round_complete: true,
       batch: ["b"],
       aliases: [],
@@ -71,7 +71,7 @@ Deno.test("Round-three checkpoint keeps paid proposals and incidental axes witho
     throw Error("Replayed completed cycle");
   }
 });
-Deno.test("Only a remaining epoch or style deficit can open round three", async () => {
+Deno.test("An empty supplement stops even with method and trait deficits", async () => {
   const set = {
     code: "style_solutions",
     task: {
