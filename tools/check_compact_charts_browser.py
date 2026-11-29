@@ -171,6 +171,21 @@ async def measure(page, width: int) -> dict:
                 const dx = Number(n.style.getPropertyValue('--dx'));
                 const dy = Number(n.style.getPropertyValue('--dy'));
                 const b = n.getBoundingClientRect();
+                // Строки текста подписи: наложение видно между строками, а не
+                // между блоками (блок центральной подписи шире её текста).
+                // Range по содержимому каждого блока даёт именно строки.
+                const lines = [];
+                for (const child of n.children) {
+                    const range = document.createRange();
+                    range.selectNodeContents(child);
+                    for (const rect of range.getClientRects()) {
+                        if (!rect.width && !rect.height) continue;
+                        lines.push([
+                            Math.round(rect.left), Math.round(rect.top),
+                            Math.round(rect.right), Math.round(rect.bottom),
+                        ]);
+                    }
+                }
                 return {
                     key: n.dataset.chartKey,
                     anchor: n.dataset.anchor,
@@ -183,6 +198,7 @@ async def measure(page, width: int) -> dict:
                     vy: Math.round(rb.top + rb.height * (0.5 + dy)),
                     l: Math.round(b.left), t: Math.round(b.top),
                     r: Math.round(b.right), b: Math.round(b.bottom),
+                    lines,
                     // Отступ подписи от верха секции — его сравнивают с отступом
                     // заголовка оси: первая строка подписи встаёт на первую строку
                     // заголовка (эталон 29.11.2026).
@@ -504,21 +520,35 @@ async def main() -> int:
                                 f"{label}: верхняя подпись {spot['key']} не на линии заголовка — "
                                 f"{spot['topFromChart']} против {title['y']}"
                             )
-                    # Узлы одного радара не наезжают друг на друга.
-                    by_stage: dict[tuple, list] = {}
+                    # Подписи одного радара не наезжают друг на друга. Сравниваем
+                    # видимый текст, а не блоки узлов: у центральной подписи блок
+                    # шире текста, и по блокам наложение видно там, где текст
+                    # не налезает. Группируем по оси (радару), а не по
+                    # координатам самого узла — иначе каждый узел попадает в
+                    # свою группу и проверка молчит.
+                    by_axis: dict[str, list] = {}
                     for spot in info["nodeSpots"]:
-                        by_stage.setdefault((spot["l"], spot["t"]), []).append(spot)
-                    for spots in by_stage.values():
+                        by_axis.setdefault(spot["axis"], []).append(spot)
+                    for spots in by_axis.values():
                         for i in range(len(spots)):
                             for j in range(i + 1, len(spots)):
                                 a, b = spots[i], spots[j]
-                                overlap_x = min(a["r"], b["r"]) - max(a["l"], b["l"])
-                                overlap_y = min(a["b"], b["b"]) - max(a["t"], b["t"])
-                                if overlap_x > 4 and overlap_y > 4:
-                                    problems.append(
-                                        f"{label}: узлы {a['key']} и {b['key']} наложены "
-                                        f"({overlap_x}×{overlap_y} px)"
-                                    )
+                                for line_a in a["lines"]:
+                                    for line_b in b["lines"]:
+                                        overlap_x = min(line_a[2], line_b[2]) - max(line_a[0], line_b[0])
+                                        overlap_y = min(line_a[3], line_b[3]) - max(line_a[1], line_b[1])
+                                        # Вертикальный запас 4 px — это межстрочный
+                                        # отступ (интерлиньяж): боксы строк могут
+                                        # соприкасаться, а глифы не наезжают.
+                                        if overlap_x > 2 and overlap_y > 4:
+                                            problems.append(
+                                                f"{label}: подписи {a['key']} и {b['key']} наложены "
+                                                f"({overlap_x}×{overlap_y} px)"
+                                            )
+                                            break
+                                    else:
+                                        continue
+                                    break
                     # Диаграмма смещена вправо от середины ячейки (центр около 54%).
                     if info["radarShift"] is None or not (2 <= info["radarShift"] <= 6):
                         problems.append(f"{label}: радар не смещён вправо — {info['radarShift']}")

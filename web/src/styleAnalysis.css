@@ -475,8 +475,10 @@ dialog.widget-dialog::backdrop {
 }
 /* Радар признаков: верхняя подпись — слой со всеми признаками, она длиннее
    названия понятия, поэтому сверху поля больше — подпись не налезает на
-   вершину (эталон 29.11.2026). */
-.style-analysis .style-chart-traits .style-chart-figure { --style-radar-pad-top: 3.2rem; }
+   вершину (эталон 29.11.2026). Запас снизу нужен и по бокам: подпись слоя
+   «Объём» длинная, и без запаса её первая строка вставала вровень с
+   последней строкой подписи слоя над вершиной. */
+.style-analysis .style-chart-traits .style-chart-figure { --style-radar-pad-top: 3.45rem; }
 .style-analysis .style-radar-stage {
   position: relative; width: 100%;
   height: calc(var(--style-radar-size) + var(--style-radar-pad-top) + var(--style-radar-pad-bottom));
@@ -518,7 +520,8 @@ dialog.widget-dialog::backdrop {
 /* Выравнивание узла относительно вершины: верхняя подпись — над вершиной и по
    центру, боковые — по краям диаграммы, нижние — под узлом. Смещение считается
    двумя долями (--tx и --ty), поэтому любое сочетание стороны и высоты
-   работает одинаково. */
+   работает одинаково. Боковые подписи центрируются на своей вершине: висящие
+   от вершины длинные подписи слоя налезали бы на подписи соседних слоёв. */
 .style-analysis .style-radar-node { transform: translate(var(--tx, 0), var(--ty, 0)); }
 .style-analysis .style-radar-node[data-anchor="middle"] { --tx: -50%; }
 .style-analysis .style-radar-node[data-anchor="start"] { --tx: var(--style-radar-gap-x, .4rem); }
