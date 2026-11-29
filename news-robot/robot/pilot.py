@@ -16,6 +16,7 @@ CHANNELS = {
     "openalex:0926-5805": SCI,
     "academia-atom": SCI,
     "baikal-atom": SCI,
+    "modern-construction": SCI,
 }
 
 

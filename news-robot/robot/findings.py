@@ -180,6 +180,28 @@ def bureau_samples(fetcher):
         )
 
 
+def modern_construction(fetcher):
+    base = "https://modern-construction.ru"
+    index = BeautifulSoup(fetcher.get(base + "/").content, "html.parser")
+    paths = dict.fromkeys(a["href"] for a in index.select("a[href]")
+                          if re.fullmatch(r"/archive/[^/]+/10\.\d+/[\w.-]+", a["href"]))
+    if not paths:
+        raise ValueError("Издатель не вернул ссылки на статьи")
+    for path in paths:
+        url = base + path
+        doc = BeautifulSoup(fetcher.get(url).content, "html.parser")
+        fields = {m["name"]: m["content"] for m in doc.select("meta[name][content]")}
+        descriptions = [m["content"] for m in doc.select('meta[name="DC.Description"][content]')]
+        abstract = next((v for v in descriptions if re.search("[А-Яа-я]", v)), next(iter(descriptions), ""))
+        pdf = fields.get("citation_pdf_url")
+        yield dict(url=url, text=abstract, published_at=None, media=[], urls=[pdf] if pdf else [],
+                   access="abstract_only" if abstract else "unavailable",
+                   metadata=dict(title=fields["citation_title"], doi=fields["citation_doi"],
+                                 publication_date=fields["DC.Date.issued"], license=fields.get("DC.Rights"),
+                                 journal=fields.get("citation_journal_title"),
+                                 authors=[m["content"] for m in doc.select('meta[name="citation_author"][content]')]))
+
+
 def collect(root, channel, actor_uid, limit=100, store=None):
     if limit < 1:
         raise ValueError("Лимит должен быть положительным")
@@ -193,6 +215,8 @@ def collect(root, channel, actor_uid, limit=100, store=None):
             )
         elif channel == "wowhaus":
             samples = bureau_samples(fetcher)
+        elif channel == "modern-construction":
+            samples = modern_construction(fetcher)
         else:
             sources = yaml.safe_load((root / "sources.yaml").read_text(encoding="utf8"))["sources"]
             sources.extend({"id": key, "feed": url} for key, url in JOURNALS.items())

@@ -108,11 +108,12 @@ def extract(finding, meta, interpretation=None):
             issn = channel.partition(":")[2] or {
                 "academia-atom": "2077-9038",
                 "baikal-atom": "2307-4485",
+                "modern-construction": "2414-5920",
             }.get(channel)
             data["science"] = {
                 "shelf": (
                     "Российская архитектурная наука"
-                    if channel.endswith("-atom")
+                    if channel.endswith("-atom") or channel == "modern-construction"
                     else "Искусствоведение и визуальная культура"
                     if re.search(r"\b(art history|visual culture|museology|искусствовед\w*)\b", label, re.I)
                     else "Теория, история архитектуры и градостроительства"
