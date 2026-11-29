@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from robot import consolidate, corpora, findings, pilot
+from robot import consolidate, corpora, dossier, findings, pilot
 
 
 def main():
@@ -25,6 +25,8 @@ def main():
         raise RuntimeError("Не удалось прочитать ни один пилотный канал")
     published = corpora.public_news(os.environ.get("NEWS_API_BASE", "http://api:8000/api/v1"))
     print(consolidate.run(state / "stage2", state / "findings", state, published, actor))
+    for record in dossier.run(root, actor):
+        print("Досье", record, flush=True)
 
 
 if __name__ == "__main__":

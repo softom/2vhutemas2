@@ -204,6 +204,7 @@ def build(root, entry, actor, version, folder, fetcher):
     archive = {"items": [], "links": []}
     try:
         archive_title = title
+        project_label = None
         if category == pilot.ARCH:
             for sr in story["inputs"]:
                 signal = next((s for s in signals.get(sr["uid"], []) if s["version"] == sr["version"]), None)
@@ -211,13 +212,17 @@ def build(root, entry, actor, version, folder, fetcher):
                 project, separator, bureau = label.partition(" / ")
                 if separator and project.strip() and bureau.strip():
                     archive_title = project.strip()
+                    project_label = label
                     break
         archive = providers.archive(archive_title)
-        if archive_title != title:
-            expanded = providers.archive(title)
+        for query in dict.fromkeys((title, project_label)):
+            if not query or query == archive_title:
+                continue
+            expanded = providers.archive(query)
             for field in ("items", "links"):
                 seen = {str(row["id"]) for row in archive[field]}
                 archive[field].extend(row for row in expanded[field] if str(row["id"]) not in seen)
+        if project_label:
             try:
                 extra_links = providers.project_links(archive_title, archive["items"])
                 known_links = {str(row["id"]) for row in archive["links"]}
