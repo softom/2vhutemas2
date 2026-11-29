@@ -222,6 +222,9 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
                 skipped[reason] += 1
             for key, data, e in rows:
                 pending[key] = (data, ref(finding))
+                if data["category_uid"] == pilot.COMPETITION and day(e["competition"]["submission"]) < today:
+                    skipped["competition_closed"] += 1
+                    continue
                 published = day(e["date"])
                 if data["category_uid"] == pilot.SCI and published and (today - published).days >= 45:
                     skipped["science_outside_45d"] += 1

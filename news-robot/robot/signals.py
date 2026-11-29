@@ -58,13 +58,14 @@ def event_stage(title, category):
 def extract(finding, meta, interpretation=None):
     d = finding["data"]
     channel = pilot.BY_UID.get(d["source_uid"])
-    if channel is None:
+    organizer = d["source_uid"] == pilot.source_uid("buildner")
+    if channel is None and not organizer:
         return [], "outside_pilot"
     title = (meta.get("title") or "").strip()
     if not title or re.fullmatch(r"(содержание|contents|редколлегия|editorial board)", title, re.I):
         return [], "noise"
-    category = pilot.CHANNELS[channel]
-    role = "primary" if category == pilot.SCI or channel in {"wowhaus", "blender"} else "unknown"
+    category = pilot.COMPETITION if organizer else pilot.CHANNELS[channel]
+    role = "primary" if organizer or category == pilot.SCI or channel in {"wowhaus", "blender"} else "unknown"
     if ATTRIBUTION.search(d["text"][:600]) or category == pilot.ARCH and ARCHITECT_CREDIT.search(d["text"][:600]):
         role = "reprint"
     entry_urls = {e["title"]: e["url"] for e in meta.get("digest_entries", [])}
@@ -127,7 +128,7 @@ def extract(finding, meta, interpretation=None):
             }
         # A bibliography can mention many DOIs. Only the work's own identifier is an identity key.
         identity_urls = [canonical(d["url"])]
-        if channel.startswith("openalex:"):
+        if channel and channel.startswith("openalex:"):
             identity_urls.extend(canonical(x) for x in d["urls"] if urlsplit(x).scheme in ("https", "http"))
         evidence = dict(
             title=label,
@@ -145,6 +146,8 @@ def extract(finding, meta, interpretation=None):
         )
         if len(labels) > 1:
             evidence["urls"] = [entry_urls[label]] if label in entry_urls else []
+        if organizer:
+            evidence["competition"] = meta["competition"]
         if label in interpreted:
             item = interpreted[label]
             data["event"] = item["event"]

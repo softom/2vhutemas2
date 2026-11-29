@@ -260,6 +260,7 @@ def main() -> int:
     ap.add_argument("--actor-uid", default=os.environ.get("NEWS_ROBOT_ACTOR_UID"), help="UID исполнителя шага 1")
     ap.add_argument("--finding-limit", type=int, default=100)
     ap.add_argument("--finding-store", type=Path, help="Каталог версий (по умолчанию .state/findings)")
+    ap.add_argument("--contest-url", help="Разовый сбор официальной страницы конкурса Buildner")
     ap.add_argument("--signal-llm", action="store_true", help="Извлечь события и сравнимые переводы штатной моделью")
     ap.add_argument("--science-select", action="store_true", help="Оценить новые научные материалы при --signals")
     ap.add_argument("--signals", action="store_true", help="Шаги 2–3 по последним версиям Находок")
@@ -277,6 +278,12 @@ def main() -> int:
     ap.add_argument("--other-version", type=int)
     ap.add_argument("--operation-uid")
     args = ap.parse_args()
+    if args.contest_url:
+        from robot.competitions import collect
+        if not args.actor_uid:
+            ap.error("Требуется UID исполнителя")
+        print(collect(args.contest_url, args.finding_store or ROOT / ".state/findings", args.actor_uid))
+        return 0
     if args.dossiers:
         from robot import dossier
         if not args.actor_uid:
