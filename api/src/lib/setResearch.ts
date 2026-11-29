@@ -1,3 +1,4 @@
+import {domainRegistry,recordDomainHits} from "./sourceAuthority.ts";
 import {criticalSource,firstStyleSources} from './styleSourceQuota.ts';
 import {expandStyleQueries} from './expandStyleQueries.ts';
 import {combinedStyleCoverage} from './publishedStyleCoverage.ts';
@@ -55,6 +56,7 @@ export async function researchSet(id:string,taskId?:string):Promise<Row>{
  const allowed_types=await tx<Row>`select t.id,t.code from app.parameter_set_allowed_types a join app.entity_types t on t.id=a.type_id where a.set_id=${set.id}`;
  const allowed_roles=await tx<Row>`select r.id,r.code from app.parameter_set_allowed_roles a join app.link_roles r on r.id=a.role_id where a.set_id=${set.id}`;
  const parameters=await tx<Row>`select p.id,p.code,coalesce(i.label_override,p.title_ru) as title_ru,p.value_type,p.unit,p.definition,p.row_set_id,i.fill_instruction,i.is_required,i.minimum_evidence,i.source_required,i.quote_required,i.phase_required,i.zone_required,i.result_slot,i.merge_policy,i.repeatability,i.input_kind,case when p.row_set_id is not null then app.table_columns(p.id) end as columns,coalesce((select jsonb_agg(jsonb_build_object('id',o.id,'code',o.code,'title',o.title_ru)) from app.parameter_options o where o.parameter_id=p.id),'[]'::jsonb) as options from app.parameter_set_items i join app.parameters p on p.id=i.parameter_id where i.set_id=${set.id} and i.research_enabled order by i.sort_order,p.id`;
+ if(set.code==="style_solutions")task.domainRegistry=await domainRegistry(tx);
  return {...set,parameters,task,search_profiles,allowed_types,allowed_roles};
  });
 }
@@ -97,6 +99,7 @@ export async function gather(identity:SearchIdentity|string,set:Row,previous:Row
  for(const [index,plan] of queries.entries()){
   onProgress({phase:`Поиск (${plan.language}): ${plan.query}`,done:index,total:queries.length});
   const result=await collectResearch({sketch:{title:plan.title,sources:[]},sources:[]},caller,'',{...plan,deferSourceLimit:style});warnings.push(...result.warnings);
+  await recordDomainHits(result.sources.filter(s=>!isOwnResearchSource(s.url)).map(s=>s.url));
   for(const s of result.sources){
    if(isOwnResearchSource(s.url))continue;
    const address=canonical(s.url);

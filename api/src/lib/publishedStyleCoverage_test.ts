@@ -21,7 +21,7 @@ Deno.test("One publication and its corpus observations count once per axis", () 
   ];
   const ps = sources.map((s) => ({ ...base, concept_id: 2, source_id: s.source_uid }));
   const row = combinedStyleCoverage(pub, ps, sources, task).axes[1];
-  if (row.sources !== 2 || row.weighted_sources !== 0.5 || row.concepts !== 2 || row.sufficient) {
+  if (row.sources !== 2 || row.weighted_sources !== 1 || row.concepts !== 2 || row.sufficient) {
     throw Error("Repeated source counted");
   }
 });

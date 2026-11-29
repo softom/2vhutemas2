@@ -73,7 +73,7 @@ export function combinedStyleCoverage(
   const weights = new Map<string, number>();
   function rate(key: string,row: Row) {
     const uid = root(key);
-    weights.set(uid, Math.max(weights.get(uid) || 0,sourceWeight(row,published?.sites)));
+    weights.set(uid, Math.max(weights.get(uid) || 0,sourceWeight(row,published?.sites,task.domainRegistry)));
   }
   for (const row of published?.urls || []) rate("entity:"+row.uid,row);
   for (const row of sources) rate("corpus:"+row.source_uid,row);
