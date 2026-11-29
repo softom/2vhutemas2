@@ -10,6 +10,7 @@ from .feeds import canonical
 
 DIGEST = re.compile(r"\b(roundup|round.up|weekly digest|дайджест|обзор недели|итоги недели)\b", re.I)
 ATTRIBUTION = re.compile(r"republished (?:from|with)|перепечат(?:ка|ано)|по материалам", re.I)
+ARCHITECT_CREDIT = re.compile(r"\btext description provided by the architects\b", re.I)
 DOI = re.compile(r"10\.\d{4,9}/[^\s?#]+", re.I)
 VERSION = re.compile(r"\b\d+(?:\.\d+){1,3}\b")
 
@@ -64,7 +65,7 @@ def extract(finding, meta, interpretation=None):
         return [], "noise"
     category = pilot.CHANNELS[channel]
     role = "primary" if category == pilot.SCI or channel in {"wowhaus", "blender"} else "unknown"
-    if ATTRIBUTION.search(d["text"][:600]):
+    if ATTRIBUTION.search(d["text"][:600]) or category == pilot.ARCH and ARCHITECT_CREDIT.search(d["text"][:600]):
         role = "reprint"
     entry_urls = {e["title"]: e["url"] for e in meta.get("digest_entries", [])}
     labels = [title]

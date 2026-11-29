@@ -41,6 +41,35 @@ def archive(query):
     return reply.json()
 
 
+def project_links(query, items):
+    """Уточнить окружение найденного одноимённого объекта по публичным UID."""
+    api = os.getenv("NEWS_API_BASE", "http://api:8000/api/v1").rstrip("/")
+    def words(title):
+        return re.findall(r"\w+", (title or "").casefold().replace("centre", "center"))
+
+    target = words(query)
+    result = []
+    with httpx.Client(base_url=api + "/", timeout=15) as client:
+        for item in items:
+            key = int(item["id"])
+            response = client.get(f"entities/{key}")
+            response.raise_for_status()
+            entity = response.json()
+            names = [words(entity.get(field)) for field in ("title_ru", "title_en", "title_original")]
+            if not any(name == target or (len(name) >= 3 and len(target) == len(name) + 1
+                       and any(target[:i] + target[i+1:] == name for i in range(len(target)))) for name in names):
+                continue
+            response = client.get("links", params={"entity_id": key})
+            response.raise_for_status()
+            for edge in response.json()["items"][:16]:
+                outgoing = str(edge["from_entity_id"]) == str(key)
+                own, other = entity["title_ru"], edge["other_title"]
+                result.append(dict(id=edge["id"], from_entity_id=edge["from_entity_id"],
+                                   to_entity_id=edge["to_entity_id"], role_title=edge["role"],
+                                   from_title=own if outgoing else other, to_title=other if outgoing else own))
+    return result
+
+
 def primary_page(url, fetcher):
     from trafilatura import extract
 

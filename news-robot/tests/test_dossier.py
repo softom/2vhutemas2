@@ -12,6 +12,27 @@ from robot import dossier, dossier_sources as sources, pilot
 
 
 class DossierTests(unittest.TestCase):
+    def test_project_name_resolves_published_edges_without_bureau_suffix(self):
+        def serve(request):
+            if request.url.path.endswith("/entities/7"):
+                return httpx.Response(200, json={"title_ru": "Центр", "title_en": "Example Centre"})
+            self.assertEqual(request.url.params["entity_id"], "7")
+            return httpx.Response(200, json={"items": [dict(id=9, from_entity_id=8, to_entity_id=7,
+                                                           role="author", other_title="Бюро")]})
+
+        client = httpx.Client(base_url="https://example.test/api/", transport=httpx.MockTransport(serve))
+        with patch.object(sources.httpx, "Client", return_value=client):
+            links = sources.project_links("Example Center", [{"id": 7}])
+        self.assertEqual([(row["from_title"], row["to_title"]) for row in links], [("Бюро", "Центр")])
+
+    def test_unavailable_author_page_cannot_supply_a_claim(self):
+        rows = [sources.fragment("https://author.test/a", "Страница автора", "", "primary", "unavailable"),
+                sources.fragment("https://journal.test/a", "Описание архитекторов", "A project.", "reprint")]
+        evidence, claims, edges = dossier.map_claims(rows)
+        self.assertEqual(len(evidence), 2)
+        self.assertEqual(len(claims), 1)
+        self.assertEqual([edge["role"] for edge in edges], ["reprint"])
+
     def test_sonar_uses_only_remaining_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 from . import dossier_sources as providers, pilot
 from .fetch import Fetcher, FetchError
-from .signals import uid, ref
+from .signals import ARCHITECT_CREDIT, uid, ref
 
 QUESTIONS = {
     pilot.ARCH: "Какая стадия объекта подтверждена бюро и с каким предыдущим проектом её сравнить?",
@@ -132,6 +132,7 @@ def build(root, entry, actor, version, folder, fetcher):
     category = story["data"]["category_uid"]
     rows, gaps, dois = [], [], set()
     cited_urls = []
+    author_pages = {}
     archive_ids = set()
     state_path = root / ".state/stage2/stage2.json"
     state = read(state_path) if state_path.exists() else {}
@@ -151,17 +152,40 @@ def build(root, entry, actor, version, folder, fetcher):
             if path.exists():
                 d = read(path)["data"]
                 cited_urls.extend(d.get("urls", []))
+                role = signal["data"]["source_role"]
+                locator = f"Находка {src['uid']} v{src['version']}"
+                if category == pilot.ARCH and ARCHITECT_CREDIT.search(d["text"][:600]):
+                    role = "reprint"
+                    locator += " · описание предоставлено архитекторами"
+                review = root / "inbox/source-attribution" / str(UUID(src["uid"])) / (str(int(src["version"])) + ".json")
+                if review.is_file():
+                    attribution = read(review)
+                    if attribution["role"] not in {"primary", "reprint"} or not attribution["basis"].strip():
+                        raise ValueError("Неполное редакционное подтверждение происхождения")
+                    role = attribution["role"]
+                    locator += " · " + attribution["basis"]
+                    original = attribution.get("author_page")
+                    if original and role == "reprint":
+                        author_pages[original] = attribution["basis"]
                 rows.append(
                     providers.fragment(
                         d["url"],
-                        f"Находка {src['uid']} v{src['version']}",
+                        locator,
                         d["text"],
-                        signal["data"]["source_role"],
+                        role,
                         d["access"],
                     )
                 )
             else:
                 gaps.append(f"Текст Находки {src['uid']} v{src['version']} отсутствует.")
+    for url, basis in author_pages.items():
+        if any(r["url"] == url and r["role"] == "primary" and r["text"] for r in rows):
+            continue
+        try:
+            page = providers.primary_page(url, fetcher)
+        except (FetchError, ValueError, httpx.HTTPError):
+            page = None
+        rows.append(page or providers.fragment(url, "Страница автора · " + basis, "", "primary", "unavailable"))
     for url in urls:
         if not any(r["url"] == url for r in rows):
             rows.append(providers.fragment(url, "Ссылка в решении редактора", "", "unknown", "unavailable"))
@@ -179,7 +203,30 @@ def build(root, entry, actor, version, folder, fetcher):
                     gaps.append("Официальная страница недоступна: " + primary)
     archive = {"items": [], "links": []}
     try:
-        archive = providers.archive(title)
+        archive_title = title
+        if category == pilot.ARCH:
+            for sr in story["inputs"]:
+                signal = next((s for s in signals.get(sr["uid"], []) if s["version"] == sr["version"]), None)
+                label = signal["data"]["event"] if signal else ""
+                project, separator, bureau = label.partition(" / ")
+                if separator and project.strip() and bureau.strip():
+                    archive_title = project.strip()
+                    break
+        archive = providers.archive(archive_title)
+        if archive_title != title:
+            expanded = providers.archive(title)
+            for field in ("items", "links"):
+                seen = {str(row["id"]) for row in archive[field]}
+                archive[field].extend(row for row in expanded[field] if str(row["id"]) not in seen)
+            try:
+                extra_links = providers.project_links(archive_title, archive["items"])
+                known_links = {str(row["id"]) for row in archive["links"]}
+                for link in extra_links:
+                    if str(link["id"]) not in known_links:
+                        archive["links"].append(link)
+                        known_links.add(str(link["id"]))
+            except (httpx.HTTPError, ValueError) as exc:
+                gaps.append("Окружение объекта недоступно: " + type(exc).__name__)
         for hit in archive["items"]:
             key = int(hit["id"])
             archive_ids.add(key)
