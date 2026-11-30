@@ -12,7 +12,7 @@ def write(root):
         key = source["id"]
         entries[key] = dict(title=source.get("title") or key,
                             url=source.get("site") or source.get("feed") or source["list_url"],
-                            legacy=True, legacy_check={k: state.feed(key).get(k) for k in ("last_checked", "last_error", "downloaded", "feed_format")}, feed=source.get("feed"))
+                            legacy=True, legacy_check={k: state.feed(key).get(k) for k in ("last_checked", "last_error", "downloaded", "feed_format")}, feed=source.get("feed"), feed_format=source.get("feed_format"))
     for key, source in approved.items():
         entries.setdefault(key, dict(title=source.get("title") or key, url=source.get("site") or source["feed"], legacy=False))
         candidate = state.candidates().get(urlsplit(source.get("site") or source.get("feed") or "").hostname)
@@ -32,6 +32,8 @@ def write(root):
             entries[key] = dict(title=titles.get(key, key), url=url, legacy=False)
     for key, row in entries.items():
         feed = row.get("feed") or findings.JOURNALS.get(key) or findings.ARXIV.get(key)
+        if feed:
+            row["feed"] = feed
         row["access_method"] = "api" if key.startswith("openalex:") else "feed" if feed else "html"
         row["worker"] = "hourly" if key in pilot.ACTIVE_CHANNELS else "approved" if key in approved else "daily"
         row["site_uid"] = crawl_schedule.site_uid(row["url"])

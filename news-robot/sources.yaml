@@ -11,14 +11,14 @@
 sources:
   # ── Архитектура ────────────────────────────────────────────────────────
   - {id: dezeen-architecture, title: "Dezeen — архитектура", site: "https://www.dezeen.com", feed: "https://www.dezeen.com/architecture/feed/", lang: en, topics: [architecture], trust: 9, full_text: true}
-  - {id: architectural-record, title: "Architectural Record", site: "https://www.architecturalrecord.com", feed: "https://www.architecturalrecord.com/rss/articles", lang: en, topics: [architecture], trust: 9, note: "мягкий пейвол"}
+  - {id: architectural-record, title: "Architectural Record", site: "https://www.architecturalrecord.com", feed: "https://www.architecturalrecord.com/rss/articles", feed_format: RSS, lang: en, topics: [architecture], trust: 9, note: "мягкий пейвол"}
   - {id: architectural-review, title: "Architectural Review", site: "https://www.architectural-review.com", feed: "https://www.architectural-review.com/feed", lang: en, topics: [architecture], trust: 9, note: "пейвол, критика"}
   - {id: archdaily, title: "ArchDaily", site: "https://www.archdaily.com", feed: "https://www.archdaily.com/feed", lang: en, topics: [architecture], trust: 8, note: "15–20 в день, лента на 1,5 дня — обходить чаще"}
   - {id: archpaper, title: "The Architect's Newspaper", site: "https://www.archpaper.com", feed: "https://www.archpaper.com/feed/", lang: en, topics: [architecture], trust: 8, note: "отвечает 403 не-браузеру; User-Agent не подделываем"}
-  - {id: architects-journal, title: "Architects' Journal", site: "https://www.architectsjournal.co.uk", feed: "https://www.architectsjournal.co.uk/feed", lang: en, topics: [architecture], trust: 8, note: "жёсткий пейвол"}
+  - {id: architects-journal, title: "Architects' Journal", site: "https://www.architectsjournal.co.uk", feed: "https://www.architectsjournal.co.uk/feed", feed_format: RSS, lang: en, topics: [architecture], trust: 8, note: "жёсткий пейвол"}
   - {id: designboom-architecture, title: "designboom — архитектура", site: "https://www.designboom.com", feed: "https://www.designboom.com/architecture/feed/", lang: en, topics: [architecture], trust: 7}
   - {id: wallpaper, title: "Wallpaper*", site: "https://www.wallpaper.com", feed: "https://www.wallpaper.com/feeds/all", lang: en, topics: [architecture], trust: 7, path: ["/architecture/"]}
-  - {id: archined, title: "Archined", site: "https://www.archined.nl", feed: "https://www.archined.nl/feed/", lang: nl, topics: [architecture], trust: 7}
+  - {id: archined, title: "Archined", site: "https://www.archined.nl", feed: "https://www.archined.nl/feed/", feed_format: RSS, lang: nl, topics: [architecture], trust: 7}
   - {id: pritzker, title: "Pritzker Prize", site: "https://www.pritzkerprize.com", feed: "https://www.pritzkerprize.com/rss.xml", lang: en, topics: [architecture], trust: 10, note: "раз в год"}
   - {id: interior-ru, title: "Интерьер+Дизайн", site: "https://www.interior.ru", feed: "https://www.interior.ru/feed-zen.rss", lang: ru, topics: [architecture], trust: 6, path: ["/architecture/"]}
   - {id: stroygaz, title: "Строительная газета", site: "https://www.stroygaz.ru", feed: "https://www.stroygaz.ru/rss/", lang: ru, topics: [architecture], trust: 6, keywords: ["архитект", "градостро", "конкурс", "мастер-план", "реконструкц", "наследи", "музей", "театр", "библиотек", "набережн", "благоустро"]}

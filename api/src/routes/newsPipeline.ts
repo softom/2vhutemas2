@@ -167,10 +167,10 @@ async function findings(params:URLSearchParams, showSources:boolean, manage=fals
         [...new Set([hours || 168,...choices])].sort((a,b)=>a-b).map(h=>'<option value="'+h+'"'+(h===hours?' selected':'')+'>'+(h%24===0?h/24+" дн.":h+" ч.")+'</option>').join("")+
         '</select> <button type="submit">Сохранить</button> <span role="status"></span></form>' : interval;
       const pages=receipt ? (receipt.downloaded ?? (receipt.pages ? receipt.pages.lists+receipt.pages.articles : null)) : legacy?.downloaded;
-      const format=receipt?.feed_format || s.feed_format || legacy?.feed_format;
+      const format=receipt?.feed_format || legacy?.feed_format || s.feed_format;
       const url=receipt?.feed || s.feed;
       const badge=s.access_method==="api" ? ' <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-api.svg" width="54" height="22" alt="API"></a>' : url && /^https?:\/\//i.test(url) && (format==="RSS" || format==="Atom") ?
-        ' <a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-'+format.toLowerCase()+'.svg" width="54" height="22" alt="'+format+'"></a>' : "";
+        ' <a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-'+format.toLowerCase()+'.svg" width="54" height="22" alt="'+format+'"></a>' : s.access_method==="feed" && url ? " · "+external(url,"Лента") : "";
       const error=receipt ? receipt.error : legacy?.last_error;
       return '<tr><td>'+external(s.url,s.title)+badge+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+
         '</td><td>'+time(at)+(error?" · ошибка":"")+'</td><td>'+control+'</td><td>'+due+'</td><td>'+esc(pages ?? "—")+'</td><td>'+esc(receipt?.counts?.created ?? "—")+
