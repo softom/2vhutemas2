@@ -1,3 +1,4 @@
+import "./newsPipeline.css";
 /**
  * Каркас интерфейса нового контура: навигация, вход и экраны этапа 1.
  * Интерфейс на русском, отдельного слоя перевода нет (решение Р-18).
@@ -20,6 +21,7 @@ const PageEditor = lazy(() => import("./pages/PageEditor"));
 const Materials = lazy(() => import("./pages/Materials").then((m) => ({ default: m.Materials })));
 const EntityIntake = lazy(() => import("./pages/EntityIntake").then(m => ({ default: m.EntityIntake })));
 const NewsRobot = lazy(() => import("./pages/NewsRobot").then((m) => ({ default: m.NewsRobot })));
+const NewsPipeline = lazy(() => import("./pages/NewsPipeline").then(m=>({default:m.NewsPipeline})));
 const NewsSelection = lazy(() => import("./pages/NewsSelection"));
 const NewsAnalysis = lazy(() => import("./pages/NewsAnalysis"));
 import { Login } from "./pages/Login";
@@ -225,6 +227,13 @@ export function App() {
       )}
 
       <main>
+        {viewer && (can("edit") || can("su")) && location.pathname.startsWith("/robot") &&
+          <nav aria-label="Редакционный конвейер" className="pipeline-menu">
+            {[["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]].map(([id,label])=>{
+              const url=id==="selection"?"/robot/selection":"/robot/pipeline/"+id;
+              return <Link key={id} aria-current={location.pathname===url?"page":undefined} to={url}>{label}</Link>;
+            })}
+          </nav>}
         <ErrorBoundary key={location.pathname}>
         <Suspense fallback={<p className="notice">Загружаем раздел…</p>}>
         <Routes>
@@ -273,6 +282,7 @@ export function App() {
           <Route path="/entity-intake" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
           <Route path="/entity-intake/:id" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
           <Route path="/robot" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
+          <Route path="/robot/pipeline/:step" element={!viewer ? <p>Проверяем права…</p> : can("edit") || can("su") ? <NewsPipeline/> : <p>Нужны права редактора.</p>} />
           <Route path="/robot/selection" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsSelection allowed={can("edit") || can("su")} />} />
           <Route path="/robot/dossier/:order" element={!viewer ? <p>Проверяем права…</p> : <NewsAnalysis allowed={can("edit")} publisher={can("publish")}/>} />
           <Route path="/robot/:section" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />

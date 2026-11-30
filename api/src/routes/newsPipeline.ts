@@ -1,0 +1,92 @@
+const base = Deno.env.get("NEWS_ROBOT_DIR") ?? "/news-robot";
+const stages = [["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]];
+const guid = /^[a-f0-9-]{36}$/i;
+function esc(value: unknown) {
+  return String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+}
+function external(url: string, title: string) {
+  return /^https?:\/\//i.test(url) ? '<a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">'+esc(title)+'</a>' : esc(title);
+}
+export function menu(active: string) {
+  return '<nav aria-label="Редакционный конвейер" class="pipeline-menu">'+stages.map(([id,label])=>'<a '+(active===id?'aria-current="page" ':'')+'href="'+(id==="selection"?"/robot/selection":"/robot/pipeline/"+id)+'">'+label+'</a>').join(" ")+'</nav>';
+}
+async function names(path:string) {
+  try { return await Array.fromAsync(Deno.readDir(path)); } catch(e) { if(e instanceof Deno.errors.NotFound)return []; throw e; }
+}
+async function read(path:string) { return JSON.parse(await Deno.readTextFile(path)); }
+function time(s:string) {
+  if (!s) return "—";
+  const d=new Date(s);
+  return Number.isNaN(+d)?esc(s):esc(d.toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"}));
+}
+interface Source {uid:string; title:string; url:string; pilot:boolean; legacy:boolean}
+interface Item {uid:string; version:number; data:{source_uid:string;url:string;text:string;received_at:string;published_at:string;access:string};title:string}
+async function findings(params:URLSearchParams) {
+  const scope=await read(base+"/state/source-scope.json") as {sources:Source[];at:string};
+  const catalog=new Map(scope.sources.map(s=>[s.uid,s]));
+  const totals=new Map<string,number>();
+  const items:Item[]=[];
+  const root=base+"/state/findings";
+  for(const dir of await names(root)){
+    if(!dir.isDirectory||!guid.test(dir.name))continue;
+    const versions=(await names(root+"/"+dir.name)).filter(v=>v.isDirectory&&/^[1-9]\d*$/.test(v.name)).map(v=>Number(v.name));
+    if(!versions.length)continue;
+    const path=root+"/"+dir.name+"/"+Math.max(...versions);
+    const [r,m]=await Promise.all([read(path+"/finding.json"),read(path+"/source.json")]);
+    items.push({...r,title:m.title||r.data.url});
+    totals.set(r.data.source_uid,(totals.get(r.data.source_uid)||0)+1);
+    if(!catalog.has(r.data.source_uid))catalog.set(r.data.source_uid,{uid:r.data.source_uid,title:new URL(r.data.url).hostname,url:r.data.url,pilot:false,legacy:false});
+  }
+  items.sort((a,b)=>b.data.received_at.localeCompare(a.data.received_at)||a.uid.localeCompare(b.uid));
+  const id=params.get("source")||"";
+  const rows=items.filter(r=>!id||r.data.source_uid===id);
+  const pages=Math.max(1,Math.ceil(rows.length/25));
+  const page=Math.min(pages,Math.max(1,Number(params.get("page"))||1))|0;
+  const href=(n:number)=>'?source='+encodeURIComponent(id)+'&amp;page='+n;
+  const options=[...catalog.values()].sort((a,b)=>a.title.localeCompare(b.title,"ru"));
+  const hosts=new Set(scope.sources.filter(s=>s.url).map(s=>new URL(s.url).hostname.replace(/^www\./,"")));
+  return '<p><strong>'+items.length+'</strong> находок · <strong>'+hosts.size+'</strong> сайтов · <strong>'+scope.sources.length+'</strong> каналов в области поиска</p>'+
+    '<details><summary>Область поиска · сайты и показатели</summary><p>Перечень на '+time(scope.at)+' МСК. Количество находок — уникальные материалы шага 1 за всё время. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Находки</th></tr></thead><tbody>'+
+    options.map(s=>'<tr><td>'+external(s.url,s.title)+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+'</td><td><a href="?source='+encodeURIComponent(s.uid)+'">'+(totals.get(s.uid)||0)+'</a></td></tr>').join("")+'</tbody></table></details>'+
+    '<form method="get"><label>Источник <select name="source"><option value="">Все источники</option>'+options.map(s=>'<option value="'+esc(s.uid)+'" '+(id===s.uid?'selected':'')+'>'+esc(s.title)+'</option>').join("")+'</select></label> <button>Показать</button></form>'+
+    '<p>По фильтру: '+rows.length+' · время московское</p>'+
+    rows.slice((page-1)*25,page*25).map(r=>'<article><h3>'+external(r.data.url,r.title)+'</h3><p>'+esc(catalog.get(r.data.source_uid)?.title)+' · Получено '+time(r.data.received_at)+' · Опубликовано '+time(r.data.published_at)+' · Версия '+esc(r.version)+'</p><details><summary>Что получил робот</summary><p>'+esc(({full:"Полный текст",abstract_only:"Выдержка",unavailable:"Текст недоступен"} as Record<string,string>)[r.data.access])+'</p><p style="white-space:pre-wrap">'+esc(r.data.text||"Текст отсутствует")+'</p></details></article>').join("")+
+    (pages>1?'<p>'+(page>1?'<a href="'+href(page-1)+'">Назад</a> · ':'')+page+' / '+pages+(page<pages?' · <a href="'+href(page+1)+'">Далее</a>':'')+'</p>':'');
+}
+export async function pipelinePage(step:string,params:URLSearchParams) {
+  const title=stages.find(s=>s[0]===step)?.[1];
+  if(!title||step==="selection")return null;
+  let body="";
+  if(step==="findings")body=await findings(params);
+  else if(step==="signals"||step==="stories"){
+    const path=base+"/state/stage2/stage2.json";
+    const state=await read(path);
+    const keys=Object.keys(state.active);
+    const titles=step==="stories"?keys.map(k=>state.stories[k].at(-1).data.summary):[...new Set<string>(keys.flatMap(k=>state.active[k]))].map(k=>state.signals[k].at(-1).data.event);
+    body='<p>Всего: '+titles.length+'</p><ul>'+titles.map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>';
+  }else{
+    const list=[];
+    for(const f of await names(base+"/inbox/selection-memory")){
+      if(!f.isFile||!guid.test(f.name.replace(/\.json$/,"")))continue;
+      const order=(await read(base+"/inbox/selection-memory/"+f.name)).at(-1);
+      if(order?.event?.data?.action!=="dossier")continue;
+      const uid=order.event.operation_uid;
+      if(!guid.test(uid))continue;
+      const ready=(await names(base+"/state/dossiers/"+uid)).some(v=>/^\d+\.json$/.test(v.name));
+      let status=ready?"Досье готово":"Ожидает сборки";
+      if(step!=="dossiers"){
+        if(!ready)continue;
+        if(step==="news"||step==="stack"){
+          let editor;
+          try{editor=await read(base+"/inbox/news-editor/"+uid+".json");}catch(e){if(e instanceof Deno.errors.NotFound)continue;throw e;}
+          if(step==="news"&&!editor.news?.length)continue;
+          if(step==="stack"&&editor.history?.at(-1)?.data.status!=="scheduled")continue;
+          status=step==="stack"?"В стеке":"Редакция новости";
+        }
+      }
+      list.push('<li>'+(ready?'<a href="/robot/dossier/'+uid+'">'+esc(order.story.data.summary)+'</a>':esc(order.story.data.summary))+' · '+status+'</li>');
+    }
+    body=list.length?'<ul>'+list.join("")+'</ul>':'<p>На этом этапе пока нет материалов.</p>';
+  }
+  return '<section class="pipeline-view"><h1>'+title+'</h1>'+body+'</section>';
+}

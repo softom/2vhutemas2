@@ -34,6 +34,7 @@ import { itemHtml, dayTitle, loadNews, newsDay, newsFeedHtml, newsNavHtml, newsN
 import { CARD_PAGE_ID, readLayout } from "../lib/layouts.ts";
 import { config } from "../lib/config.ts";
 import { type Principal, canSeeDrafts, can, principalFromRequest, require as requirePermission } from "../lib/auth.ts";
+import {menu as pipelineMenu,pipelinePage} from "./newsPipeline.ts";
 import {selectionCardsHtml} from "./newsSelection.ts";
 import {newsCategoryMark} from "../lib/news.ts";
 import {readEditorBundle} from "./newsEditor.ts";
@@ -1682,13 +1683,22 @@ function appOnly(c: Context<AppEnv>, title: string) {
   });
 }
 
+pages.get("/robot/pipeline/:step", async c=>{
+  const principal=await principalFromRequest(c.req.header("authorization"));
+  const allowed=can(principal,"edit");
+  const step=c.req.param("step");
+  const content=allowed?await pipelinePage(step,new URL(c.req.url).searchParams):"";
+  const response=await render(c,{status:allowed?(content===null?404:200):principal?403:401,title:"Редакционный конвейер",description:"Этапы работы редактора",canonical:null,noindex:true,
+    body:allowed?pipelineMenu(step)+(content??"<p>Раздел не найден</p>"):"<p>Требуется вход с правами редактора.</p>"});
+  response.headers.set("Cache-Control","private, no-store");return response;
+});
 pages.get("/robot/selection", async c => {
   const principal = await principalFromRequest(c.req.header("authorization"));
   const allowed = can(principal, "edit");
   const response = await render(c, {
     status: allowed ? 200 : principal ? 403 : 401, title: "Выбор новостей", description: "Редакторский выбор",
     canonical: null, noindex: true,
-    body: allowed ? "<main><h1>Выбор новостей</h1>"+await selectionCardsHtml()+"</main>" : "<p>Для выбора новостей нужен вход с правами редактора.</p>",
+    body: allowed ? pipelineMenu("selection")+"<main><h1>Выбор новостей</h1>"+await selectionCardsHtml()+"</main>" : "<p>Для выбора новостей нужен вход с правами редактора.</p>",
   });
   response.headers.set("Cache-Control","private, no-store");
   return response;

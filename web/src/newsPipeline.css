@@ -1,0 +1,13 @@
+.pipeline-menu {display:flex; flex-wrap:wrap; gap:.25rem .45rem; margin:.8rem 0 1.5rem; padding:.6rem 0; border-bottom:1px solid #b49e86}
+.pipeline-menu a {padding:.38rem .65rem; color:inherit; font-weight:650; text-decoration:none}
+.pipeline-menu a:hover,.pipeline-menu a:focus-visible {text-decoration:underline}
+.pipeline-menu a[aria-current=page] {background:#a9361f;color:white}
+.pipeline-view {max-width:74rem}
+.pipeline-view details {margin:.7rem 0}
+.pipeline-view summary {cursor:pointer;font-weight:650}
+.pipeline-view table {width:100%;border-collapse:collapse;margin:1rem 0}
+.pipeline-view th,.pipeline-view td {padding:.45rem;text-align:left;border-bottom:1px solid #cfbfaf}
+.pipeline-view form {margin:1.25rem 0}
+.pipeline-view article {padding:.8rem 0;border-top:1px solid #cfbfaf}
+.pipeline-view article h3,.pipeline-view article p {margin:.3rem 0}
+.pipeline-view select {max-width:100%}

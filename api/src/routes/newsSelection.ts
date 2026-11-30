@@ -1,3 +1,4 @@
+import { pipelinePage } from "./newsPipeline.ts";
 import { Hono } from "hono";
 import type { AppEnv } from "../lib/http.ts";
 import { require as permit } from "../lib/auth.ts";
@@ -75,6 +76,12 @@ export const selection = new Hono<AppEnv>();
 selection.use("*", async (c, next) => {
   permit(c.get("principal"), "edit");
   await next();
+});
+selection.get("/pipeline/:step", async c => {
+  c.header("Cache-Control","private, no-store");
+  const html=await pipelinePage(c.req.param("step"),new URL(c.req.url).searchParams);
+  if(html===null)throw new ApiError("not_found","Раздел не найден");
+  return c.json({html});
 });
 selection.get("/dossier/:operation", async c => {
   const op = c.req.param("operation");

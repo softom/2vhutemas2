@@ -12,6 +12,8 @@ def main():
     actor = os.environ.get("NEWS_ROBOT_ACTOR_UID") or str(
         uuid5(NAMESPACE_URL, "https://2vhutemas.ru/news/actors/selection-collector")
     )
+    from robot import source_scope
+    source_scope.write(root)
     successful = 0
     for channel in pilot.CHANNELS:
         try:
