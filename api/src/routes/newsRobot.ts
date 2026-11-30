@@ -143,6 +143,25 @@ newsRobot.get("/candidates", async (c) => {
 });
 
 /** Решение по кандидату или предложенный адрес — в ящик робота. */
+newsRobot.post("/source-schedule/:site", async c=>{
+  const principal=requirePermission(c.get("principal"),"su");
+  const site=c.req.param("site");
+  const scope=await readJson<{sources:{site_uid:string;worker:string}[]}>(ROOT+"/state/source-scope.json");
+  const channels=scope?.sources.filter(s=>s.site_uid===site) || [];
+  if(!/^[a-f0-9-]{36}$/i.test(site) || !channels.length)throw new ApiError("not_found","Сайт отсутствует в области поиска.");
+  const body=await c.req.json().catch(()=>null);
+  const hours=body?.hours;
+  if(![1,3,6,12,24,48,72,168,336,720].includes(hours) || hours<24 && channels.every(s=>s.worker==="daily"))
+    throw new ApiError("validation_failed","Недоступный интервал обхода.");
+  const dir=ROOT+"/inbox/source-schedules";
+  await Deno.mkdir(dir,{recursive:true});
+  const tmp=dir+"/"+crypto.randomUUID()+".tmp";
+  const record={site_uid:site,hours,at:new Date().toISOString(),contributor_id:principal.contributorId};
+  await Deno.writeTextFile(tmp,JSON.stringify(record));
+  await Deno.rename(tmp,dir+"/"+site+".json");
+  return c.json(record);
+});
+
 newsRobot.post("/inbox", async (c) => {
   const principal = requirePermission(c.get("principal"), "su");
   const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;

@@ -20,7 +20,7 @@ function time(s:string) {
   const d=new Date(s);
   return Number.isNaN(+d)?esc(s):esc(d.toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"}));
 }
-interface Source {uid:string; title:string; url:string; pilot:boolean; legacy:boolean; feed?:string; feed_format?:string; legacy_check?:{last_checked?:string; downloaded?:number; feed_format?:string; last_error?:string}}
+interface Source {site_uid?:string; hours?:number; worker?:"hourly"|"daily"|"approved";uid:string; title:string; url:string; pilot:boolean; legacy:boolean; feed?:string; feed_format?:string; legacy_check?:{last_checked?:string; downloaded?:number; feed_format?:string; last_error?:string}}
 interface Item {uid:string; version:number; data:{source_uid:string;url:string;text:string;received_at:string;published_at:string;access:string};title:string}
 async function findingVersion(uid:string, version:number):Promise<Item|null> {
   if(!guid.test(uid) || !Number.isSafeInteger(version) || version<1)return null;
@@ -70,7 +70,7 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     (pages>1?"<p>"+(page>1?'<a href="'+pageUrl(page-1)+'">Назад</a> · ':"")+page+" / "+pages+
     (page<pages?' · <a href="'+pageUrl(page+1)+'">Далее</a>':"")+"</p>":"");
 }
-async function findings(params:URLSearchParams, showSources:boolean) {
+async function findings(params:URLSearchParams, showSources:boolean, manage=false) {
   const scope=await read(base+"/state/source-scope.json") as {sources:Source[];at:string};
   const catalog=new Map(scope.sources.map(s=>[s.uid,s]));
   if(!showSources && params.has("uid")){
@@ -117,7 +117,32 @@ async function findings(params:URLSearchParams, showSources:boolean) {
       }
       const legacy=s.legacy_check;
       const at=receipt?.at || legacy?.last_checked;
-      const due=receipt?.next ? time(receipt.next) : s.pilot ? "≈ "+time(hourly.toISOString()) : s.legacy ? "≈ "+time(daily.toISOString()) : "—";
+      const site=s.site_uid;
+      let setting:{hours:number;at:string}|null=null;
+      if(site && guid.test(site)){
+        try {setting=await read(base+"/inbox/source-schedules/"+site+".json");}
+        catch(err){if(!(err instanceof Deno.errors.NotFound))throw err;}
+      }
+      const hours=setting?.hours ?? s.hours;
+      let due=receipt?.next ? time(receipt.next) : s.pilot ? "≈ "+time(hourly.toISOString()) : s.legacy ? "≈ "+time(daily.toISOString()) : "—";
+      if(site && hours){
+        const previous=s.worker==="daily"? legacy?.last_checked : receipt?.at;
+        let last=previous ? Date.parse(previous) : 0;
+        if(s.worker!=="approved")last=Math.floor(last/3600000)*3600000;
+        const anchor=Math.max(last,setting ? Date.parse(setting.at) : 0);
+        const instant=Math.max(now.getTime(),anchor ? anchor+hours*3600000 : 0);
+        const slot=new Date(instant);
+        if(s.worker==="daily"){
+          slot.setUTCHours(1,0,0,0);
+          if(+slot<instant)slot.setUTCDate(slot.getUTCDate()+1);
+        }else if(s.worker==="hourly")slot.setTime(Math.ceil(instant/3600000)*3600000);
+        due=(s.worker==="approved"?"Не ранее ":"≈ ")+time(slot.toISOString());
+      }
+      const choices=s.worker==="daily" ? [24,48,72,168,336,720] : [1,3,6,12,24,48,72,168,336,720];
+      const interval=hours ? (hours%24===0 ? (hours/24)+" дн." : hours+" ч.") : "—";
+      const control=manage && site && guid.test(site) ? '<form data-schedule="'+site+'"><select name="hours" aria-label="Частота обхода '+esc(s.title)+'">'+
+        [...new Set([hours || 168,...choices])].sort((a,b)=>a-b).map(h=>'<option value="'+h+'"'+(h===hours?' selected':'')+'>'+(h%24===0?h/24+" дн.":h+" ч.")+'</option>').join("")+
+        '</select> <button type="submit">Сохранить</button> <span role="status"></span></form>' : interval;
       const pages=receipt ? (receipt.downloaded ?? (receipt.pages ? receipt.pages.lists+receipt.pages.articles : null)) : legacy?.downloaded;
       const format=receipt?.feed_format || s.feed_format || legacy?.feed_format;
       const url=receipt?.feed || s.feed;
@@ -125,11 +150,11 @@ async function findings(params:URLSearchParams, showSources:boolean) {
         ' <a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-'+format.toLowerCase()+'.svg" width="54" height="22" alt="'+format+'"></a>' : "";
       const error=receipt ? receipt.error : legacy?.last_error;
       return '<tr><td>'+external(s.url,s.title)+badge+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+
-        '</td><td>'+time(at)+(error?" · ошибка":"")+'</td><td>'+due+'</td><td>'+esc(pages ?? "—")+'</td><td>'+esc(receipt?.counts?.created ?? "—")+
+        '</td><td>'+time(at)+(error?" · ошибка":"")+'</td><td>'+control+'</td><td>'+due+'</td><td>'+esc(pages ?? "—")+'</td><td>'+esc(receipt?.counts?.created ?? "—")+
         '</td><td><a href="/robot/pipeline/findings?source='+encodeURIComponent(s.uid)+'">'+(totals.get(s.uid)||0)+'</a></td></tr>';
     }));
     return '<p><strong>'+items.length+'</strong> находок · <strong>'+hosts.size+'</strong> сайтов · <strong>'+scope.sources.length+'</strong> каналов в области поиска</p>'+
-    '<p>Действующие каналы общего обхода и каналы, подключённые к сбору Находок. Перечень на '+time(scope.at)+' МСК. Время московское. Для одобренных источников указан ближайший разрешённый срок проверки. Страницы и новые Находки — за последний обход. Прочерк означает, что показатель не записан или неприменим. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Проверен</th><th>Следующий обход</th><th>Страниц скачано</th><th>Новых Находок</th><th>Находок всего</th></tr></thead><tbody>'+
+    '<p>Действующие каналы общего обхода и каналы, подключённые к сбору Находок. Перечень на '+time(scope.at)+' МСК. Время московское. Для одобренных источников указан ближайший разрешённый срок проверки. Страницы и новые Находки — за последний обход. Прочерк означает, что показатель не записан или неприменим. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Проверен</th><th>Частота обхода</th><th>Следующий обход</th><th>Страниц скачано</th><th>Новых Находок</th><th>Находок всего</th></tr></thead><tbody>'+
     tableRows.join("")+'</tbody></table>';
   }
   return '<p>Полученные публикации, от новых к старым. Всего: '+items.length+'.</p>'+
@@ -138,11 +163,11 @@ async function findings(params:URLSearchParams, showSources:boolean) {
     rows.slice((page-1)*25,page*25).map(r=>'<article><h3>'+external(r.data.url,r.title)+'</h3><p>'+esc(catalog.get(r.data.source_uid)?.title)+' · Получено '+time(r.data.received_at)+' · Опубликовано '+time(r.data.published_at)+' · Версия '+esc(r.version)+'</p><details><summary>Что получил робот</summary><p>'+esc(({full:"Полный текст",abstract_only:"Выдержка",unavailable:"Текст недоступен"} as Record<string,string>)[r.data.access])+'</p><p style="white-space:pre-wrap">'+esc(r.data.text||"Текст отсутствует")+'</p></details></article>').join("")+
     (pages>1?'<p>'+(page>1?'<a href="'+href(page-1)+'">Назад</a> · ':'')+page+' / '+pages+(page<pages?' · <a href="'+href(page+1)+'">Далее</a>':'')+'</p>':'');
 }
-export async function pipelinePage(step:string,params:URLSearchParams) {
+export async function pipelinePage(step:string,params:URLSearchParams, manage=false) {
   const title=stages.find(s=>s[0]===step)?.[1];
   if(!title||step==="selection")return null;
   let body="";
-  if(step==="findings"||step==="sources")body=await findings(params,step==="sources");
+  if(step==="findings"||step==="sources")body=await findings(params,step==="sources",manage);
   else if(step==="signals"||step==="stories"){
     const path=base+"/state/stage2/stage2.json";
     const state=await read(path);

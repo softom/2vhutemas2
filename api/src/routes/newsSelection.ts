@@ -79,7 +79,7 @@ selection.use("*", async (c, next) => {
 });
 selection.get("/pipeline/:step", async c => {
   c.header("Cache-Control","private, no-store");
-  const html=await pipelinePage(c.req.param("step"),new URL(c.req.url).searchParams);
+  const html=await pipelinePage(c.req.param("step"),new URL(c.req.url).searchParams, c.get("principal")?.permissions.has("su"));
   if(html===null)throw new ApiError("not_found","Раздел не найден");
   return c.json({html});
 });

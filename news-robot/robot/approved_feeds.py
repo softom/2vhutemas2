@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from uuid import UUID, uuid5
 from itertools import islice
-from . import discover, dossier, findings, lists, pilot
+from . import crawl_schedule, discover, dossier, findings, lists, pilot
 from bs4 import BeautifulSoup
 from .dossier_sources import public_request
 from .fetch import Fetcher
@@ -74,7 +74,7 @@ def run(root):
     folder = root / ".state/approved-feed-checks"
     folder.mkdir(parents=True, exist_ok=True)
     with dossier.lock(folder / "run.lock"):
-        source_scope.write(root)
+        scope = source_scope.write(root)
         for channel, source in approved.items():
             if channel in pilot.CHANNELS:
                 continue
@@ -82,9 +82,9 @@ def run(root):
             receipt = folder / (uid + ".json")
             now = datetime.now(timezone.utc)
             last = dossier.read(receipt) if receipt.exists() else {}
-            if last:
-                if last["feed"] == (source.get("feed") or source["list_url"]) and datetime.fromisoformat(last["next"]) > now:
-                    continue
+            row = scope[channel]
+            if crawl_schedule.due(root, row["site_uid"], row["hours"], last.get("at")) > now:
+                continue
             fetcher = Fetcher()
             counts = dict(created=0, revised=0, unchanged=0)
             seen = last.get("html_seen", {})
@@ -101,19 +101,18 @@ def run(root):
                                             pilot.source_uid("selection-collector"), sample)
                     counts[outcome] += 1
                 result = dict(counts=counts)
-                delay = 60
-                if not source.get("feed") and last.get("html_seen") and not pages["articles"]:
-                    delay = min(7 * 24 * 60, 2 * last.get("interval_minutes", 60))
+
             except Exception as exc:
                 result = dict(error=type(exc).__name__)
-                delay = 15 if source.get("feed") else 60
+
             finally:
                 fetcher.close()
+            next_check = crawl_schedule.due(root, row["site_uid"], row["hours"], now.isoformat())
             result.update(downloaded=fetcher.downloaded, counts=counts, **feed_info)
             if not source.get("feed"):
-                result.update(html_seen=seen, pages=pages, interval_minutes=delay)
+                result.update(html_seen=seen, pages=pages, interval_minutes=int((next_check-now).total_seconds() // 60))
             dossier.save(receipt, dict(feed=source.get("feed") or source["list_url"], at=now.isoformat(),
-                                       next=(now+timedelta(minutes=delay)).isoformat(), **result))
+                                       next=next_check.isoformat(), **result))
 
 
 if __name__ == "__main__":

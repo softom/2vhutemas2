@@ -132,6 +132,12 @@ def crawl(run: Run, sources: list[dict], fetcher: Fetcher, state: State, ignore_
     """remember=False — не запоминать etag: без отбора материалы иначе пропали бы при следующем 304."""
     run.feeds_total = len(sources)
     for src in sources:
+        from . import crawl_schedule
+        site = crawl_schedule.site_uid(src.get("site") or src.get("feed") or _first(src["list_url"]))
+        last = state.feed(src["id"]).get("last_checked")
+        if not ignore_seen and datetime.now(timezone.utc) < crawl_schedule.due(
+                state.path.parent.parent, site, 24 if src.get("feed") else 168, last, hourly=True):
+            continue
         start_pages = fetcher.downloaded
         f = state.feed(src["id"])
         rec = {"id": src["id"], "title": src["title"], "feed": src.get("feed") or _first(src["list_url"]),
