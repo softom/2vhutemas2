@@ -1493,12 +1493,14 @@ function ResonanceCard({ c, send }: {
   );
 }
 
+type SourceCategory = {id:string; short_title:string};
+type RecommendationData = Pick<RobotOverview,"candidates"|"pending"> & {categories:SourceCategory[]};
 export function SourceRecommendations() {
-  const [data,setData] = useState<Pick<RobotOverview,"candidates"|"pending">|null>(null);
+  const [data,setData] = useState<RecommendationData|null>(null);
   const [message,setMessage] = useState("");
   const reload = useCallback(async () => {
-    const response = await request<{items:RobotOverview["candidates"];pending:RobotOverview["pending"]}>("/news-robot/candidates");
-    setData({candidates:response.items,pending:response.pending});
+    const response = await request<{items:RobotOverview["candidates"];pending:RobotOverview["pending"];categories:SourceCategory[]}>("/news-robot/candidates");
+    setData({candidates:response.items,pending:response.pending,categories:response.categories});
   },[]);
   useEffect(()=>{reload().catch(e=>setMessage(String(e)));},[reload]);
   const act:Act = async(fn,done)=>{
@@ -1509,15 +1511,15 @@ export function SourceRecommendations() {
     {data ? <Recs ov={data} act={act}/> : !message && <p>Загрузка предложений…</p>}</section>;
 }
 
-function Recs({ ov, act }: { ov: Pick<RobotOverview,"candidates"|"pending">; act: Act }) {
+function Recs({ ov, act }: { ov: RecommendationData; act: Act }) {
   const [proposal, setProposal] = useState({ url: "", note: "" });
   const [err, setErr] = useState<string | null>(null);
   const queued = new Set(ov.pending.filter((p) => p.action === "decide").map((p) => p.domain));
   const proposed = ov.pending.filter((p) => p.action === "propose");
   const open = ov.candidates.filter((c) => OPEN.has(c.status));
   const decided = ov.candidates.filter((c) => !OPEN.has(c.status));
-  const decide = (domain: string, decision: "include" | "once" | "reject") =>
-    act(() => api.robotInbox({ action: "decide", domain, decision }), `Решение по ${domain} передано роботу — применится при следующем запуске.`);
+  const decide = (domain: string, decision: "include" | "once" | "reject", category_uid?:string) =>
+    act(() => api.robotInbox({ action: "decide", domain, decision, category_uid }), `Решение по ${domain} передано роботу — применится при следующем запуске.`);
   return (
     <>
       <p className="hint">
@@ -1543,7 +1545,7 @@ function Recs({ ov, act }: { ov: Pick<RobotOverview,"candidates"|"pending">; act
       </div>
       <details><summary>Кандидаты на рассмотрение ({open.length})</summary>
       {open.length === 0 && <p className="notice">Рекомендаций, ждущих решения, нет.</p>}
-      {open.map((c) => <RecCard key={c.domain} c={c} queued={queued.has(c.domain)} decide={decide} />)}
+      {open.map((c) => <RecCard key={c.domain} c={c} categories={ov.categories} queued={queued.has(c.domain)} decide={decide} />)}
       </details>
       {decided.length > 0 && (
         <details>
@@ -1560,16 +1562,21 @@ function Recs({ ov, act }: { ov: Pick<RobotOverview,"candidates"|"pending">; act
   );
 }
 
-function RecCard({ c, queued, decide }: {
-  c: RobotSourceCandidate; queued: boolean; decide: (d: string, x: "include" | "once" | "reject") => void;
+function RecCard({ c, queued, decide, categories }: {
+  c: RobotSourceCandidate; queued: boolean; categories:SourceCategory[]; decide: (d: string, x: "include" | "once" | "reject", category?:string) => void;
 }) {
+  const [category,setCategory]=useState("");
   const p = c.probe, a = c.assessment;
   return (
     <div className="block">
       <div className="row">
         <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint">{c.domain}</span></h3>
         {queued ? <span className="hint">решение в очереди</span> : <>
-          <button type="button" onClick={() => decide(c.domain, "include")} disabled={!p?.feed} title={p?.feed ? "Подключить к сбору Находок" : "Сначала нужна проверенная RSS/Atom-лента"}>Включить в сбор Находок</button>
+          <label>Категория сигналов <select value={category} onChange={e=>setCategory(e.target.value)}>
+            <option value="">Выберите категорию</option>
+            {categories.map(x=><option key={x.id} value={x.id}>{x.short_title}</option>)}
+          </select></label>
+          <button type="button" onClick={() => decide(c.domain, "include",category)} disabled={!p?.feed || !category} title={p?.feed ? "Подключить к сбору Находок" : "Сначала нужна проверенная RSS/Atom-лента"}>Включить в сбор Находок</button>
           <button type="button" className="ghost" onClick={() => decide(c.domain, "once")}>Разово</button>
           <button type="button" className="ghost" onClick={() => decide(c.domain, "reject")}>Отклонить</button>
         </>}

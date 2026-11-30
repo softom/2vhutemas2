@@ -211,7 +211,8 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
         skipped = defaultdict(int)
         for finding, meta in latest_findings(findings):
             interpretation = None
-            if llm and finding["data"]["source_uid"] in pilot.BY_UID:
+            if llm and (finding["data"]["source_uid"] in pilot.BY_UID or meta.get("category_uid") and
+                        finding["data"]["source_uid"] == pilot.source_uid(meta.get("approved_channel", ""))):
                 cache = s.setdefault("interpretations", {})
                 cache_key = uid("prompt-v1", llm.model, finding["uid"], finding["version"])
                 if cache_key not in cache:
@@ -222,7 +223,7 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
                 skipped[reason] += 1
             for key, data, e in rows:
                 pending[key] = (data, ref(finding))
-                if data["category_uid"] == pilot.COMPETITION and day(e["competition"]["submission"]) < today:
+                if data["category_uid"] == pilot.COMPETITION and e.get("competition") and day(e["competition"]["submission"]) < today:
                     skipped["competition_closed"] += 1
                     continue
                 published = day(e["date"])

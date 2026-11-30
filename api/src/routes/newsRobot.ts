@@ -130,7 +130,8 @@ newsRobot.get("/candidates", async (c) => {
     if (!(e instanceof Deno.errors.NotFound)) throw e;
   }
   const learned = state?.learned ?? null;
-  return c.json({ items: Object.values(state?.candidates ?? {}), pending, learned });
+  const categories = await sql`select id, short_title from app.news_categories where is_active order by sort_order,id`;
+  return c.json({ items: Object.values(state?.candidates ?? {}), pending, learned, categories });
 });
 
 /** Решение по кандидату или предложенный адрес — в ящик робота. */
@@ -146,12 +147,16 @@ newsRobot.post("/inbox", async (c) => {
       throw new ApiError("validation_failed", "Решение: include, once или reject");
     }
     if (body.decision === "include") {
+      const category=String(body.category_uid ?? "");
+      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(category) ||
+          !(await sql`select id from app.news_categories where id=${category}::uuid and is_active`).length)
+        throw new ApiError("validation_failed", "Выберите действующую категорию источника.");
       const state = await readJson<{candidates?:Record<string,{probe?:{feed?:string}}>}>(ROOT+"/state/state.json");
       if (!state?.candidates?.[domain]?.probe?.feed) {
         throw new ApiError("validation_failed", "У кандидата пока нет проверенной ленты RSS/Atom.");
       }
     }
-    msg = { action: "decide", domain, decision: body.decision, note };
+    msg = { action: "decide", domain, decision: body.decision, category_uid: body.decision === "include" ? body.category_uid : undefined, note };
   } else if (body?.action === "judge") {
     // Решение редактора по истории: «выпустил бы» или «нет» + отметки по доводам робота (Р-93, 2026-11-07).
     const story = String(body.story_key ?? "");

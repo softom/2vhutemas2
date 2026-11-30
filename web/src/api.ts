@@ -797,7 +797,7 @@ export const api = {
   robotCandidates: () =>
     request<{ items: RobotSourceCandidate[]; pending: { action: string; domain?: string; url?: string; decision?: string; story_key?: string; verdict?: string }[]; learned: RobotLearned | null }>("/news-robot/candidates"),
   robotInbox: (body:
-    | { action: "decide"; domain: string; decision: "include" | "once" | "reject"; note?: string }
+    | { action: "decide"; domain: string; decision: "include" | "once" | "reject"; category_uid?: string; note?: string }
     | { action: "propose"; url: string; note?: string }
     | {
         action: "judge";

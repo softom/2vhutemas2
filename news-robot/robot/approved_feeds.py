@@ -29,6 +29,8 @@ def sources(root, state):
             continue
         source = discover.to_source(candidate)
         if msg.get("decision") == "include":
+            if msg.get("category_uid"):
+                source["category_uid"] = msg["category_uid"]
             result[source["id"]] = source
         else:
             result.pop(source["id"], None)
@@ -58,6 +60,8 @@ def run(root):
             try:
                 fetcher.client.event_hooks["request"].append(public_request)
                 for sample in islice(findings.feed_samples(fetcher, source), 20):
+                    if source.get("category_uid"):
+                        sample["metadata"].update(approved_channel=channel, category_uid=source["category_uid"])
                     outcome = findings.save(root / ".state/findings", uid,
                                             pilot.source_uid("selection-collector"), sample)
                     counts[outcome] += 1

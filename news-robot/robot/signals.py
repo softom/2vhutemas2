@@ -58,14 +58,20 @@ def event_stage(title, category):
 def extract(finding, meta, interpretation=None):
     d = finding["data"]
     channel = pilot.BY_UID.get(d["source_uid"])
+    assigned = meta.get("approved_channel")
+    assigned_category = None
+    if assigned and pilot.source_uid(assigned) == d["source_uid"]:
+        assigned_category = meta.get("category_uid")
+        if assigned_category:
+            channel = assigned
     organizer = d["source_uid"] == pilot.source_uid("buildner")
     if channel is None and not organizer:
         return [], "outside_pilot"
     title = (meta.get("title") or "").strip()
     if not title or re.fullmatch(r"(содержание|contents|редколлегия|editorial board)", title, re.I):
         return [], "noise"
-    category = pilot.COMPETITION if organizer else pilot.CHANNELS[channel]
-    role = "primary" if organizer or category == pilot.SCI or channel in {"wowhaus", "blender"} else "unknown"
+    category = pilot.COMPETITION if organizer else assigned_category or pilot.CHANNELS[channel]
+    role = "primary" if organizer or (category == pilot.SCI and not assigned_category) or channel in {"wowhaus", "blender"} else "unknown"
     if ATTRIBUTION.search(d["text"][:600]) or category == pilot.ARCH and ARCHITECT_CREDIT.search(d["text"][:600]):
         role = "reprint"
     entry_urls = {e["title"]: e["url"] for e in meta.get("digest_entries", [])}
@@ -131,6 +137,7 @@ def extract(finding, meta, interpretation=None):
         if channel and channel.startswith("openalex:"):
             identity_urls.extend(canonical(x) for x in d["urls"] if urlsplit(x).scheme in ("https", "http"))
         evidence = dict(
+            extraction_method="llm" if interpretation is not None else "rules",
             title=label,
             language=meta.get("language"),
             category=category,

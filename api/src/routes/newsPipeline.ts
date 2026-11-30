@@ -1,3 +1,4 @@
+import { sql } from "../lib/db.ts";
 const base = Deno.env.get("NEWS_ROBOT_DIR") ?? "/news-robot";
 const stages = [["sources","Источники"],["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]];
 const guid = /^[a-f0-9-]{36}$/i;
@@ -21,9 +22,48 @@ function time(s:string) {
 }
 interface Source {uid:string; title:string; url:string; pilot:boolean; legacy:boolean}
 interface Item {uid:string; version:number; data:{source_uid:string;url:string;text:string;received_at:string;published_at:string;access:string};title:string}
+async function findingVersion(uid:string, version:number):Promise<Item|null> {
+  if(!guid.test(uid) || !Number.isSafeInteger(version) || version<1)return null;
+  const dir=base+"/state/findings/"+uid+"/"+version;
+  try {
+    const [record,meta]=await Promise.all([read(dir+"/finding.json"),read(dir+"/source.json")]);
+    return {...record,title:meta.title || record.data.url};
+  } catch(e){if(e instanceof Deno.errors.NotFound)return null;throw e;}
+}
+async function signalCards(state:Record<string,any>, ids:string[], params:URLSearchParams) {
+  const scope=await read(base+"/state/source-scope.json") as {sources:Source[]};
+  const sources=new Map(scope.sources.map(s=>[s.uid,s.title]));
+  const categories=await sql`select id,short_title from app.news_categories`;
+  const names=new Map(categories.map(row=>[String(row.id),String(row.short_title)]));
+  const pages=Math.max(1,Math.ceil(ids.length/25));
+  const page=Math.min(pages,Math.max(1,Math.floor(Number(params.get("page"))||1)));
+  const signals=ids.map(id=>state.signals[id].at(-1)).sort((a,b)=>String(b.at).localeCompare(String(a.at))||a.uid.localeCompare(b.uid));
+  const cards=await Promise.all(signals.slice((page-1)*25,page*25).map(async signal=>{
+    const ev=state.evidence?.[signal.uid];
+    const method=ev?.extraction_method || (ev ? (ev.quote ? "llm" : "rules") : null);
+    const parts=await Promise.all(signal.inputs.map(async (ref:{uid:string;version:number})=>{
+      const f=await findingVersion(ref.uid,ref.version);
+      if(!f)return "<p>Версия Находки недоступна.</p>";
+      const url="/robot/pipeline/findings?uid="+encodeURIComponent(ref.uid)+"&amp;version="+ref.version;
+      return "<p>Источник: "+esc(sources.get(f.data.source_uid)||new URL(f.data.url).hostname)+"</p>"+
+        '<p>Находка: <a href="'+url+'">'+esc(f.title)+" · версия "+ref.version+"</a></p>";
+    }));
+    return "<article><h3>"+esc(signal.data.event)+"</h3><p>"+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
+      " · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
+      parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+"</article>";
+  }));
+  return "<p>Активных сигналов: "+ids.length+"</p>"+cards.join("")+(pages>1?"<p>"+(page>1?'<a href="?page='+(page-1)+'">Назад</a> · ':"")+page+" / "+pages+(page<pages?' · <a href="?page='+(page+1)+'">Далее</a>':"")+"</p>":"");
+}
 async function findings(params:URLSearchParams, showSources:boolean) {
   const scope=await read(base+"/state/source-scope.json") as {sources:Source[];at:string};
   const catalog=new Map(scope.sources.map(s=>[s.uid,s]));
+  if(!showSources && params.has("uid")){
+    const f=await findingVersion(params.get("uid")||"",Number(params.get("version")));
+    if(!f)return "<p>Эта версия Находки недоступна.</p>";
+    return "<article><h2>"+esc(f.title)+"</h2><p>"+esc(catalog.get(f.data.source_uid)?.title || new URL(f.data.url).hostname)+
+      " · Версия "+esc(f.version)+" · Получено "+time(f.data.received_at)+" МСК</p><p>"+external(f.data.url,"Открыть публикацию")+
+      '</p><p style="white-space:pre-wrap">'+esc(f.data.text || "Текст отсутствует")+"</p></article>";
+  }
   const totals=new Map<string,number>();
   const items:Item[]=[];
   const root=base+"/state/findings";
@@ -63,8 +103,11 @@ export async function pipelinePage(step:string,params:URLSearchParams) {
     const path=base+"/state/stage2/stage2.json";
     const state=await read(path);
     const keys=Object.keys(state.active);
-    const titles=step==="stories"?keys.map(k=>state.stories[k].at(-1).data.summary):[...new Set<string>(keys.flatMap(k=>state.active[k]))].map(k=>state.signals[k].at(-1).data.event);
-    body='<p>Всего: '+titles.length+'</p><ul>'+titles.map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>';
+    if(step==="signals")body=await signalCards(state,[...new Set<string>(keys.flatMap(k=>state.active[k]))],params);
+    else {
+      const titles=keys.map(k=>state.stories[k].at(-1).data.summary);
+      body='<p>Всего: '+titles.length+'</p><ul>'+titles.map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>';
+    }
   }else{
     const list=[];
     for(const f of await names(base+"/inbox/selection-memory")){

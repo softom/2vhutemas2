@@ -164,7 +164,10 @@ def apply_inbox(state, inbox: Path, log) -> int:
                     domain = domain_of(msg["domain"])
                     decision = {"include": "включён", "once": "разово", "reject": "отклонён"}[msg["decision"]]
                     c = state.candidates()[domain]
-                    state.decide(domain, decision, to_source(c) if decision == "включён" else None,
+                    source = to_source(c) if decision == "включён" else None
+                    if source is not None and msg.get("category_uid"):
+                        source["category_uid"] = msg["category_uid"]
+                    state.decide(domain, decision, source,
                                  f"{msg.get('by') or ''}: {msg.get('note') or ''}".strip(": "))
                 msg["result"] = "применено"
                 applied += 1
