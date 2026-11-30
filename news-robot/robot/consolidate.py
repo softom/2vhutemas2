@@ -237,7 +237,14 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
                 if not any(v[-1]["inputs"] == [ref(finding)] for v in s["signals"].values()):
                     skipped["awaiting_signal"] += 1
                     continue
+            selected = s.get("selected_interpretations", {}).get(finding["uid"], {}).get(str(finding["version"]))
+            if selected:
+                interpretation = selected["result"]
             rows, reason = extract(finding, meta, interpretation)
+            if selected and len(rows) == 1:
+                _, data, evidence = rows[0]
+                data["keywords"] = interpretation["events"][0]["keywords"]
+                rows = [(selected["signal_uid"], data, evidence)]
             if reason:
                 skipped[reason] += 1
             for key, data, e in rows:

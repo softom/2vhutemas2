@@ -37,20 +37,38 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
   const names=new Map(categories.map(row=>[String(row.id),String(row.short_title)]));
   const category=params.get("category")||"", keyword=(params.get("keyword")||"").trim();
   const normalize=(s:string)=>s.toLocaleLowerCase("ru").replaceAll("ё","е");
-  const all=ids.map(id=>state.signals[id].at(-1));
+  const methodOf=(id:string)=>{
+    const ev=state.evidence?.[id];
+    return ev?.extraction_method || (ev?.quote ? "llm" : "rules");
+  };
   const keywords=(signal:any):string[]=>signal.data.keywords||[];
-  const terms=[...new Set(all.flatMap(keywords))].sort((a,b)=>a.localeCompare(b,"ru"));
-  const signals=all.filter(s=>(!category || s.data.category_uid===category) &&
-    (!keyword || keywords(s).some(tag=>normalize(tag)===normalize(keyword))))
-    .sort((a,b)=>String(b.at).localeCompare(String(a.at))||a.uid.localeCompare(b.uid));
+  const legacy=params.get("view")==="rules";
+  const modelCount=ids.filter(id=>methodOf(id)==="llm").length;
+  const byView=ids.filter(id=>(methodOf(id)==="llm")!==legacy).map(id=>{
+    const versions=state.signals[id];
+    const current=versions.at(-1);
+    const first=!legacy && keywords(current).length ? versions.find((v:any)=>keywords(v).length) : versions[0];
+    return {...current,received:first?.at};
+  });
+  const terms=[...new Set(byView.flatMap(keywords))].sort((a,b)=>a.localeCompare(b,"ru"));
+  const matching=byView.filter(s=>(!category || s.data.category_uid===category) &&
+    (!keyword || keywords(s).some(tag=>normalize(tag)===normalize(keyword))));
+  const now=Date.now();
+  const recent=(s:any,hours:number)=>{const age=now-Date.parse(s.received);return age>=0 && age<=hours*3600000;};
+  const period=params.get("hours");
+  const signals=matching.filter(s=>period==="1" || period==="24" ? recent(s,Number(period)) : true)
+    .sort((a,b)=>Date.parse(b.received)-Date.parse(a.received)||a.uid.localeCompare(b.uid));
+  const tabs='<nav class="pipeline-menu" aria-label="Способ извлечения"><a href="?view=signals" '+(!legacy?'aria-current="page"':'')+'>Сигналы LLM ('+modelCount+')</a> '+
+    '<a href="?view=rules" '+(legacy?'aria-current="page"':'')+'>По правилам ('+(ids.length-modelCount)+')</a></nav>';
   const pages=Math.max(1,Math.ceil(signals.length/25));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(params.get("page"))||1)));
   const pageUrl=(n:number)=>{const q=new URLSearchParams(params);q.set("page",String(n));return "?"+esc(q.toString());};
-  const filters='<form method="get"><label>Категория <select name="category"><option value="">Все категории</option>'+
+  const filters='<form method="get"><input type="hidden" name="view" value="'+(legacy?'rules':'signals')+'"><label>Поступили <select name="hours">'+
+    [["","За всё время"],["1","За час"],["24","За сутки"]].map(([value,label])=>'<option value="'+value+'"'+(period===value?' selected':'')+'>'+label+'</option>').join("")+'</select></label> <label>Категория <select name="category"><option value="">Все категории</option>'+
     [...names].map(([id,name])=>'<option value="'+esc(id)+'"'+(id===category?' selected':'')+'>'+esc(name)+'</option>').join("")+
     '</select></label> <label>Ключевое слово <input list="signal-tags" name="keyword" value="'+esc(keyword)+'"></label>'+
     '<datalist id="signal-tags">'+terms.map(t=>'<option value="'+esc(t)+'"></option>').join("")+
-    '</datalist> <button type="submit">Применить</button> <a href="/robot/pipeline/signals">Сбросить</a></form>';
+    '</datalist> <button type="submit">Применить</button> <a href="?view='+(legacy?"rules":"signals")+'">Сбросить</a></form>';
   const cards=await Promise.all(signals.slice((page-1)*25,page*25).map(async signal=>{
     const ev=state.evidence?.[signal.uid];
     const method=ev?.extraction_method || (ev ? (ev.quote ? "llm" : "rules") : null);
@@ -61,12 +79,17 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
       return "<p>Источник: "+esc(sources.get(f.data.source_uid)||new URL(f.data.url).hostname)+"</p>"+
         '<p>Находка: <a href="'+url+'">'+esc(f.title)+" · версия "+ref.version+"</a></p>";
     }));
-    return "<article><h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
+    const input=signal.inputs[0];
+    const saved=state.selected_interpretations?.[input.uid]?.[String(input.version)];
+    const translation=saved ? '<details><summary>Перевод Находки</summary><h4>'+esc(saved.result.translation_title)+'</h4><p style="white-space:pre-wrap">'+esc(saved.result.translation_text)+'</p></details>' : "";
+    return '<article id="signal-'+esc(signal.uid)+'"><p>Поступил '+time(signal.received)+" МСК</p>"+(legacy?"<p>Заголовок из Находки</p>":"<p>Что произошло</p>")+"<h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
       " · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
-      "<p>Ключевые слова: "+(keywords(signal).map(esc).join(", ")||"не записаны")+"</p>"+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+"</article>";
+      (keywords(signal).length?"<p>Ключевые слова: "+keywords(signal).map(esc).join(", ")+"</p>":"")+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+translation+"</article>";
   }));
-  return filters+"<p>Сигналов: "+signals.length+" из "+ids.length+"</p>"+
-    (cards.join("") || (ids.length?"<p>По этим фильтрам сигналов нет.</p>":"<p>Активных сигналов пока нет.</p>"))+
+  return tabs+(legacy?"<p>Правила переносили заголовок страницы. В эту выборку попадали и названия разделов сайта. Ключевые слова для этих записей не извлекались.</p>":"")+
+    filters+"<p>Поступило за последний час: <strong>"+matching.filter(s=>recent(s,1)).length+"</strong> · за последние 24 часа: <strong>"+
+    matching.filter(s=>recent(s,24)).length+"</strong> · всего в активной выборке: "+matching.length+"</p>"+
+    (cards.join("") || (!legacy && !modelCount?"<p>Сигналов от LLM пока не поступало. Исходные заголовки доступны во вкладке «По правилам».</p>":"<p>По этим фильтрам записей нет.</p>"))+
     (pages>1?"<p>"+(page>1?'<a href="'+pageUrl(page-1)+'">Назад</a> · ':"")+page+" / "+pages+
     (page<pages?' · <a href="'+pageUrl(page+1)+'">Далее</a>':"")+"</p>":"");
 }
