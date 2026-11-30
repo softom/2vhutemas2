@@ -89,5 +89,5 @@ export async function pipelinePage(step:string,params:URLSearchParams) {
     }
     body=list.length?'<ul>'+list.join("")+'</ul>':'<p>На этом этапе пока нет материалов.</p>';
   }
-  return '<section class="pipeline-view"><h1>'+title+'</h1>'+body+'</section>';
+  return '<section class="pipeline-view"><h1>'+title+'</h1></section>'+(step==="sources"?"<!--source-actions-->":"")+'<section class="pipeline-view">'+body+'</section>';
 }

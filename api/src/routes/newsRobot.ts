@@ -145,6 +145,12 @@ newsRobot.post("/inbox", async (c) => {
     if (!["include", "once", "reject"].includes(String(body.decision))) {
       throw new ApiError("validation_failed", "Решение: include, once или reject");
     }
+    if (body.decision === "include") {
+      const state = await readJson<{candidates?:Record<string,{probe?:{feed?:string}}>}>(ROOT+"/state/state.json");
+      if (!state?.candidates?.[domain]?.probe?.feed) {
+        throw new ApiError("validation_failed", "У кандидата пока нет проверенной ленты RSS/Atom.");
+      }
+    }
     msg = { action: "decide", domain, decision: body.decision, note };
   } else if (body?.action === "judge") {
     // Решение редактора по истории: «выпустил бы» или «нет» + отметки по доводам робота (Р-93, 2026-11-07).

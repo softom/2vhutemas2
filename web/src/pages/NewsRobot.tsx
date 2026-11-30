@@ -15,6 +15,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+  request,
   api,
   type RobotClaim,
   type RobotHealth,
@@ -147,7 +148,7 @@ export function NewsRobot({ allowed }: { allowed: boolean }) {
       {section === "resonance" && <Resonance />}
       {ov && section === "stack" && <Stack ov={ov} act={act} />}
       {ov && section === "sites" && <Sites ov={ov} run={run} />}
-      {ov && section === "recs" && <Recs ov={ov} act={act} />}
+
       {run && section === "log" && <LogView key={run.id} runId={run.id} live={run.running} />}
       {ov && section === "preview" && key && <Preview storyKey={key} ov={ov} />}
       {!ov && !error && <p role="status">Загружаем пульт…</p>}
@@ -1394,7 +1395,7 @@ function Resonance() {
       {data && data.outlets.length > 0 && (
         <div className="block">
           <h3>Издания круга</h3>
-          <p className="hint">Издание, встретившееся в двух историях и не входящее в обход, робот сам предлагает в «Рекомендации».</p>
+          <p className="hint">Издание, встретившееся в двух историях и не входящее в обход, робот предлагает в разделе «Источники».</p>
           <table className="table">
             <thead><tr><th>Издание</th><th>Историй</th><th>В обходе</th></tr></thead>
             <tbody>
@@ -1492,7 +1493,23 @@ function ResonanceCard({ c, send }: {
   );
 }
 
-function Recs({ ov, act }: { ov: RobotOverview; act: Act }) {
+export function SourceRecommendations() {
+  const [data,setData] = useState<Pick<RobotOverview,"candidates"|"pending">|null>(null);
+  const [message,setMessage] = useState("");
+  const reload = useCallback(async () => {
+    const response = await request<{items:RobotOverview["candidates"];pending:RobotOverview["pending"]}>("/news-robot/candidates");
+    setData({candidates:response.items,pending:response.pending});
+  },[]);
+  useEffect(()=>{reload().catch(e=>setMessage(String(e)));},[reload]);
+  const act:Act = async(fn,done)=>{
+    try {await fn();setMessage(done || "Сохранено");await reload();}
+    catch(e){setMessage(String(e));}
+  };
+  return <section className="robot"><h2>Предложения источников</h2>{message && <p role="status">{message}</p>}
+    {data ? <Recs ov={data} act={act}/> : !message && <p>Загрузка предложений…</p>}</section>;
+}
+
+function Recs({ ov, act }: { ov: Pick<RobotOverview,"candidates"|"pending">; act: Act }) {
   const [proposal, setProposal] = useState({ url: "", note: "" });
   const [err, setErr] = useState<string | null>(null);
   const queued = new Set(ov.pending.filter((p) => p.action === "decide").map((p) => p.domain));
@@ -1507,8 +1524,6 @@ function Recs({ ov, act }: { ov: RobotOverview; act: Act }) {
         Робот находит издания по ссылкам статей (первоисточники и другие издания), проверяет у них ленту, robots.txt
         и частоту, LLM оценивает, подходит ли сайт. Включаете вы.
       </p>
-      {open.length === 0 && <p className="notice">Рекомендаций, ждущих решения, нет.</p>}
-      {open.map((c) => <RecCard key={c.domain} c={c} queued={queued.has(c.domain)} decide={decide} />)}
       <div className="block">
         <h3>Предложить сайт</h3>
         <div className="row">
@@ -1526,6 +1541,10 @@ function Recs({ ov, act }: { ov: RobotOverview; act: Act }) {
         {err && <p className="error">{err}</p>}
         {proposed.length > 0 && <p className="hint">Ждут проверки роботом: {proposed.map((p) => p.url).join(", ")}</p>}
       </div>
+      <details><summary>Кандидаты на рассмотрение ({open.length})</summary>
+      {open.length === 0 && <p className="notice">Рекомендаций, ждущих решения, нет.</p>}
+      {open.map((c) => <RecCard key={c.domain} c={c} queued={queued.has(c.domain)} decide={decide} />)}
+      </details>
       {decided.length > 0 && (
         <details>
           <summary>Решённые ({decided.length})</summary>
@@ -1550,7 +1569,7 @@ function RecCard({ c, queued, decide }: {
       <div className="row">
         <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint">{c.domain}</span></h3>
         {queued ? <span className="hint">решение в очереди</span> : <>
-          <button type="button" onClick={() => decide(c.domain, "include")}>Включить</button>
+          <button type="button" onClick={() => decide(c.domain, "include")} disabled={!p?.feed} title={p?.feed ? "Подключить к сбору Находок" : "Сначала нужна проверенная RSS/Atom-лента"}>Включить в сбор Находок</button>
           <button type="button" className="ghost" onClick={() => decide(c.domain, "once")}>Разово</button>
           <button type="button" className="ghost" onClick={() => decide(c.domain, "reject")}>Отклонить</button>
         </>}

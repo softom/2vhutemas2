@@ -4,7 +4,7 @@ import "./newsPipeline.css";
  * Интерфейс на русском, отдельного слоя перевода нет (решение Р-18).
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { setInAppNavigate } from "./editor/entityBlocks";
 import { useScrollMemory } from "./ui/scrollMemory";
 import { AdminNav, AdminUsers } from "./pages/AdminSections";
@@ -282,9 +282,10 @@ export function App() {
           <Route path="/entity-intake" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
           <Route path="/entity-intake/:id" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
           <Route path="/robot" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
-          <Route path="/robot/pipeline/:step" element={!viewer ? <p>Проверяем права…</p> : can("edit") || can("su") ? <NewsPipeline/> : <p>Нужны права редактора.</p>} />
+          <Route path="/robot/pipeline/:step" element={!viewer ? <p>Проверяем права…</p> : can("edit") || can("su") ? <NewsPipeline manageSources={can("su")}/> : <p>Нужны права редактора.</p>} />
           <Route path="/robot/selection" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsSelection allowed={can("edit") || can("su")} />} />
           <Route path="/robot/dossier/:order" element={!viewer ? <p>Проверяем права…</p> : <NewsAnalysis allowed={can("edit")} publisher={can("publish")}/>} />
+          <Route path="/robot/recs" element={<Navigate to="/robot/pipeline/sources" replace/>}/>
           <Route path="/robot/:section" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
           <Route path="/robot/:section/:key" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
           <Route path="/about" element={

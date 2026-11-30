@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { request } from "../api";
-export function NewsPipeline() {
+import { SourceRecommendations } from "./NewsRobot";
+export function NewsPipeline({manageSources}:{manageSources:boolean}) {
   const {step} = useParams();
   const {search} = useLocation();
   const [html,setHtml]=useState("");
@@ -14,5 +15,5 @@ export function NewsPipeline() {
     return ()=>{active=false;};
   },[step,search]);
   if(error)return <p role="alert">Не удалось загрузить раздел. {error}</p>;
-  return html?<div dangerouslySetInnerHTML={{__html:html}}/>:<p>Загрузка…</p>;
+  return html?<><div dangerouslySetInnerHTML={{__html:html.split("<!--source-actions-->")[0]}}/>{step==="sources" && manageSources && <SourceRecommendations/>}{html.includes("<!--source-actions-->") && <div dangerouslySetInnerHTML={{__html:html.split("<!--source-actions-->")[1]}}/>}</>:<p>Загрузка…</p>;
 }

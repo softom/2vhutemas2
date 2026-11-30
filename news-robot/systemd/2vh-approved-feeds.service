@@ -1,0 +1,7 @@
+[Unit]
+Description=Collect findings from approved editorial feeds
+After=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/2vhutemas-services
+ExecStart=/usr/bin/docker compose --profile robot run --rm -T --no-deps news-robot python -m robot.approved_feeds

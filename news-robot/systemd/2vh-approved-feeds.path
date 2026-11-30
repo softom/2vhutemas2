@@ -1,0 +1,6 @@
+[Unit]
+Description=Start feed collection on editorial decisions
+[Path]
+PathChanged=/opt/2vhutemas-services/news-robot/inbox/inbox.jsonl
+[Install]
+WantedBy=multi-user.target
