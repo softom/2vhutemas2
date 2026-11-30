@@ -212,6 +212,9 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
         skipped = defaultdict(int)
         calls = 0
         for finding, meta in latest_findings(findings):
+            if finding["version"] <= s.get("archived_finding_versions", {}).get(finding["uid"], 0):
+                skipped["archived_finding"] += 1
+                continue
             interpretation = None
             cache = s.setdefault("interpretations", {})
             cache_key = uid("signal-headline-tags-v2", finding["uid"], finding["version"])
