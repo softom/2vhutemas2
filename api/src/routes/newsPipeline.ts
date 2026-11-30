@@ -20,7 +20,7 @@ function time(s:string) {
   const d=new Date(s);
   return Number.isNaN(+d)?esc(s):esc(d.toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"}));
 }
-interface Source {site_uid?:string; hours?:number; worker?:"hourly"|"daily"|"approved";uid:string; title:string; url:string; pilot:boolean; legacy:boolean; feed?:string; feed_format?:string; legacy_check?:{last_checked?:string; downloaded?:number; feed_format?:string; last_error?:string}}
+interface Source {access_method?:"api"|"feed"|"html";site_uid?:string; hours?:number; worker?:"hourly"|"daily"|"approved";uid:string; title:string; url:string; pilot:boolean; legacy:boolean; feed?:string; feed_format?:string; legacy_check?:{last_checked?:string; downloaded?:number; feed_format?:string; last_error?:string}}
 interface Item {uid:string; version:number; data:{source_uid:string;url:string;text:string;received_at:string;published_at:string;access:string};title:string}
 async function findingVersion(uid:string, version:number):Promise<Item|null> {
   if(!guid.test(uid) || !Number.isSafeInteger(version) || version<1)return null;
@@ -109,7 +109,7 @@ async function findings(params:URLSearchParams, showSources:boolean, manage=fals
     const daily=new Date(now);
     daily.setUTCHours(1,0,0,0);
     if(daily<=now)daily.setUTCDate(daily.getUTCDate()+1);
-    const tableRows = await Promise.all(options.map(async s => {
+    const tableRows = await Promise.all(options.filter(s=>s.pilot || s.legacy).map(async s => {
       let receipt;
       for(const folder of ["pilot-checks","approved-feed-checks"]){
         try {receipt=await read(base+"/state/"+folder+"/"+s.uid+".json"); break;}
@@ -146,7 +146,7 @@ async function findings(params:URLSearchParams, showSources:boolean, manage=fals
       const pages=receipt ? (receipt.downloaded ?? (receipt.pages ? receipt.pages.lists+receipt.pages.articles : null)) : legacy?.downloaded;
       const format=receipt?.feed_format || s.feed_format || legacy?.feed_format;
       const url=receipt?.feed || s.feed;
-      const badge=url && /^https?:\/\//i.test(url) && (format==="RSS" || format==="Atom") ?
+      const badge=s.access_method==="api" ? ' <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-api.svg" width="54" height="22" alt="API"></a>' : url && /^https?:\/\//i.test(url) && (format==="RSS" || format==="Atom") ?
         ' <a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-'+format.toLowerCase()+'.svg" width="54" height="22" alt="'+format+'"></a>' : "";
       const error=receipt ? receipt.error : legacy?.last_error;
       return '<tr><td>'+external(s.url,s.title)+badge+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+

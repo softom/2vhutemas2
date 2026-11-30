@@ -76,7 +76,7 @@ def run(root):
     with dossier.lock(folder / "run.lock"):
         scope = source_scope.write(root)
         for channel, source in approved.items():
-            if channel in pilot.CHANNELS:
+            if channel in pilot.ACTIVE_CHANNELS:
                 continue
             uid = pilot.source_uid(channel)
             receipt = folder / (uid + ".json")

@@ -334,9 +334,9 @@ def main() -> int:
         if not args.actor_uid:
             ap.error("Укажите --actor-uid или NEWS_ROBOT_ACTOR_UID")
         if args.findings == "approved":
-            from robot.pilot import CHANNELS
+            from robot.pilot import ACTIVE_CHANNELS
             failed = False
-            for channel in CHANNELS:
+            for channel in ACTIVE_CHANNELS:
                 try:
                     print(channel, collect(ROOT, channel, args.actor_uid, args.finding_limit, args.finding_store))
                 except Exception as error:

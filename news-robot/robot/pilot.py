@@ -21,6 +21,10 @@ CHANNELS = {
 }
 
 
+# Historical categories remain available to existing Findings and Signals.
+ACTIVE_CHANNELS = tuple(k for k in CHANNELS if k not in {"wowhaus", "modern-construction"})
+
+
 def source_uid(channel):
     return str(uuid5(NAMESPACE_URL, "https://2vhutemas.ru/news/sources/" + channel))
 

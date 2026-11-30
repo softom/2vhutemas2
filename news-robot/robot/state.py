@@ -7,6 +7,7 @@ JSON: условные заголовки лент, ошибки обхода и
 
 from __future__ import annotations
 
+import re
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93,6 +94,9 @@ class State:
         if source is not None:
             added = self.data.setdefault("added_sources", [])
             added[:] = [s for s in added if s["id"] != source["id"]] + [source]
+        elif decision in ("отклонён", "разово"):
+            added = self.data.get("added_sources", [])
+            added[:] = [s for s in added if s.get("id") != re.sub(r"[^a-z0-9]+", "-", domain).strip("-")]
         return c
 
     def added_sources(self) -> list[dict]:

@@ -18,7 +18,7 @@ def main():
     scope = source_scope.write(root)
     attempted = 0
     successful = 0
-    for channel in pilot.CHANNELS:
+    for channel in pilot.ACTIVE_CHANNELS:
         row = scope[channel]
         receipt = state / "pilot-checks" / (pilot.source_uid(channel) + ".json")
         last = dossier.read(receipt).get("at") if receipt.exists() else None
