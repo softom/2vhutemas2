@@ -229,7 +229,7 @@ export function App() {
       <main>
         {viewer && (can("edit") || can("su")) && location.pathname.startsWith("/robot") &&
           <nav aria-label="Редакционный конвейер" className="pipeline-menu">
-            {[["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]].map(([id,label])=>{
+            {[["sources","Источники"],["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]].map(([id,label])=>{
               const url=id==="selection"?"/robot/selection":"/robot/pipeline/"+id;
               return <Link key={id} aria-current={location.pathname===url?"page":undefined} to={url}>{label}</Link>;
             })}

@@ -1,5 +1,5 @@
 const base = Deno.env.get("NEWS_ROBOT_DIR") ?? "/news-robot";
-const stages = [["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]];
+const stages = [["sources","Источники"],["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]];
 const guid = /^[a-f0-9-]{36}$/i;
 function esc(value: unknown) {
   return String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
@@ -21,7 +21,7 @@ function time(s:string) {
 }
 interface Source {uid:string; title:string; url:string; pilot:boolean; legacy:boolean}
 interface Item {uid:string; version:number; data:{source_uid:string;url:string;text:string;received_at:string;published_at:string;access:string};title:string}
-async function findings(params:URLSearchParams) {
+async function findings(params:URLSearchParams, showSources:boolean) {
   const scope=await read(base+"/state/source-scope.json") as {sources:Source[];at:string};
   const catalog=new Map(scope.sources.map(s=>[s.uid,s]));
   const totals=new Map<string,number>();
@@ -45,9 +45,10 @@ async function findings(params:URLSearchParams) {
   const href=(n:number)=>'?source='+encodeURIComponent(id)+'&amp;page='+n;
   const options=[...catalog.values()].sort((a,b)=>a.title.localeCompare(b.title,"ru"));
   const hosts=new Set(scope.sources.filter(s=>s.url).map(s=>new URL(s.url).hostname.replace(/^www\./,"")));
-  return '<p><strong>'+items.length+'</strong> находок · <strong>'+hosts.size+'</strong> сайтов · <strong>'+scope.sources.length+'</strong> каналов в области поиска</p>'+
-    '<details><summary>Область поиска · сайты и показатели</summary><p>Перечень на '+time(scope.at)+' МСК. Количество находок — уникальные материалы шага 1 за всё время. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Находки</th></tr></thead><tbody>'+
-    options.map(s=>'<tr><td>'+external(s.url,s.title)+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+'</td><td><a href="?source='+encodeURIComponent(s.uid)+'">'+(totals.get(s.uid)||0)+'</a></td></tr>').join("")+'</tbody></table></details>'+
+  if(showSources) return '<p><strong>'+items.length+'</strong> находок · <strong>'+hosts.size+'</strong> сайтов · <strong>'+scope.sources.length+'</strong> каналов в области поиска</p>'+
+    '<p>Действующие каналы общего обхода и каналы, подключённые к сбору Находок. Перечень на '+time(scope.at)+' МСК. Количество находок — уникальные материалы шага 1 за всё время. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Находки</th></tr></thead><tbody>'+
+    options.map(s=>'<tr><td>'+external(s.url,s.title)+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+'</td><td><a href="/robot/pipeline/findings?source='+encodeURIComponent(s.uid)+'">'+(totals.get(s.uid)||0)+'</a></td></tr>').join("")+'</tbody></table>';
+  return '<p>Полученные публикации, от новых к старым. Всего: '+items.length+'.</p>'+
     '<form method="get"><label>Источник <select name="source"><option value="">Все источники</option>'+options.map(s=>'<option value="'+esc(s.uid)+'" '+(id===s.uid?'selected':'')+'>'+esc(s.title)+'</option>').join("")+'</select></label> <button>Показать</button></form>'+
     '<p>По фильтру: '+rows.length+' · время московское</p>'+
     rows.slice((page-1)*25,page*25).map(r=>'<article><h3>'+external(r.data.url,r.title)+'</h3><p>'+esc(catalog.get(r.data.source_uid)?.title)+' · Получено '+time(r.data.received_at)+' · Опубликовано '+time(r.data.published_at)+' · Версия '+esc(r.version)+'</p><details><summary>Что получил робот</summary><p>'+esc(({full:"Полный текст",abstract_only:"Выдержка",unavailable:"Текст недоступен"} as Record<string,string>)[r.data.access])+'</p><p style="white-space:pre-wrap">'+esc(r.data.text||"Текст отсутствует")+'</p></details></article>').join("")+
@@ -57,7 +58,7 @@ export async function pipelinePage(step:string,params:URLSearchParams) {
   const title=stages.find(s=>s[0]===step)?.[1];
   if(!title||step==="selection")return null;
   let body="";
-  if(step==="findings")body=await findings(params);
+  if(step==="findings"||step==="sources")body=await findings(params,step==="sources");
   else if(step==="signals"||step==="stories"){
     const path=base+"/state/stage2/stage2.json";
     const state=await read(path);
