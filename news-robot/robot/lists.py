@@ -25,9 +25,12 @@ def article_links(source: dict, html: str, base: str) -> list[str]:
     host = urlsplit(base).netloc
     soup = BeautifulSoup(html, "lxml")
     found: list[str] = []
-    for a in soup.select("article a[href], h1 a[href], h2 a[href], h3 a[href], h4 a[href], .news a[href]"):
+    selector = "article a[href], h1 a[href], h2 a[href], h3 a[href], h4 a[href], .news a[href]"
+    if source.get("approved_html"):
+        selector += ', a[href*="/essay/"], a[href*="/post/"]'
+    for a in soup.select(selector):
         url = canonical(urljoin(base, a["href"]))
-        if urlsplit(url).netloc != host:
+        if urlsplit(url).scheme not in ("http", "https") or urlsplit(url).netloc != host or url == canonical(base):
             continue
         if pattern and not pattern.search(url):
             continue

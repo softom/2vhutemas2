@@ -152,8 +152,8 @@ newsRobot.post("/inbox", async (c) => {
           !(await sql`select id from app.news_categories where id=${category}::uuid and is_active`).length)
         throw new ApiError("validation_failed", "Выберите действующую категорию источника.");
       const state = await readJson<{candidates?:Record<string,{probe?:{feed?:string}}>}>(ROOT+"/state/state.json");
-      if (!state?.candidates?.[domain]?.probe?.feed) {
-        throw new ApiError("validation_failed", "У кандидата пока нет проверенной ленты RSS/Atom.");
+      if (!state?.candidates?.[domain]) {
+        throw new ApiError("validation_failed", "Кандидат отсутствует в списке источников.");
       }
     }
     msg = { action: "decide", domain, decision: body.decision, category_uid: body.decision === "include" ? body.category_uid : undefined, note };

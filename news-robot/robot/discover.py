@@ -95,9 +95,9 @@ def to_source(c: dict) -> dict:
     if p.get("feed"):
         src["feed"] = p["feed"]
     else:
-        src["list_url"] = p.get("site")
-        src["enabled"] = False
-        src["note"] += "; ленты нет — нужен шаблон адресов статей (link_pattern)"
+        src["list_url"] = p.get("site") or "https://" + c["domain"]
+        src["site"] = src["list_url"]
+        src["approved_html"] = True
     if a.get("keywords"):
         src["keywords"] = a["keywords"]
     return src

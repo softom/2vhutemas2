@@ -1511,6 +1511,10 @@ export function SourceRecommendations() {
     {data ? <Recs ov={data} act={act}/> : !message && <p>Загрузка предложений…</p>}</section>;
 }
 
+function SiteLink({url}:{url:string}) {
+  return /^https?:\/\//i.test(url) ? <a href={url} target="_blank" rel="noopener noreferrer">{url}</a> : <>{url}</>;
+}
+
 function Recs({ ov, act }: { ov: RecommendationData; act: Act }) {
   const [proposal, setProposal] = useState({ url: "", note: "" });
   const [err, setErr] = useState<string | null>(null);
@@ -1541,7 +1545,7 @@ function Recs({ ov, act }: { ov: RecommendationData; act: Act }) {
           }}>Проверить</button>
         </div>
         {err && <p className="error">{err}</p>}
-        {proposed.length > 0 && <p className="hint">Ждут проверки роботом: {proposed.map((p) => p.url).join(", ")}</p>}
+        {proposed.length > 0 && <p className="hint">Ждут проверки роботом: {proposed.map((p,i) => <span key={i}>{i>0 && ", "}<SiteLink url={p.url || ""}/></span>)}</p>}
       </div>
       <details><summary>Кандидаты на рассмотрение ({open.length})</summary>
       {open.length === 0 && <p className="notice">Рекомендаций, ждущих решения, нет.</p>}
@@ -1553,7 +1557,7 @@ function Recs({ ov, act }: { ov: RecommendationData; act: Act }) {
           <table className="grid-table">
             <thead><tr><th>Сайт</th><th>Решение</th><th>Когда</th><th>Пояснение</th></tr></thead>
             <tbody>{decided.map((c) => (
-              <tr key={c.domain}><td>{c.domain}</td><td>{c.status}</td><td>{when(c.decided_at)}</td><td>{c.decision_note}</td></tr>
+              <tr key={c.domain}><td><SiteLink url={"https://"+c.domain}/></td><td>{c.status}</td><td>{when(c.decided_at)}</td><td>{c.decision_note}</td></tr>
             ))}</tbody>
           </table>
         </details>
@@ -1570,13 +1574,13 @@ function RecCard({ c, queued, decide, categories }: {
   return (
     <div className="block">
       <div className="row">
-        <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint">{c.domain}</span></h3>
+        <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint"><SiteLink url={"https://"+c.domain}/></span></h3>
         {queued ? <span className="hint">решение в очереди</span> : <>
           <label>Категория сигналов <select value={category} onChange={e=>setCategory(e.target.value)}>
             <option value="">Выберите категорию</option>
             {categories.map(x=><option key={x.id} value={x.id}>{x.short_title}</option>)}
           </select></label>
-          <button type="button" onClick={() => decide(c.domain, "include",category)} disabled={!p?.feed || !category} title={p?.feed ? "Подключить к сбору Находок" : "Сначала нужна проверенная RSS/Atom-лента"}>Включить в сбор Находок</button>
+          <button type="button" onClick={() => decide(c.domain, "include",category)} disabled={!category} title={category ? "Сохранить категорию и включить источник" : "Выберите категорию"}>Включить в сбор Находок</button>
           <button type="button" className="ghost" onClick={() => decide(c.domain, "once")}>Разово</button>
           <button type="button" className="ghost" onClick={() => decide(c.domain, "reject")}>Отклонить</button>
         </>}
@@ -1584,7 +1588,7 @@ function RecCard({ c, queued, decide, categories }: {
       <p className="hint">
         {c.proposed_by === "editor" ? `Предложили вы${c.note ? `: ${c.note}` : ""}`
           : `Ссылок из статей: ${c.count ?? 0} (${Object.entries(c.kinds ?? {}).map(([k, v]) => `${LINK_KIND[k] ?? k} ${v}`).join(", ")})`}
-        {p ? ` · лента: ${p.feed ? "есть" : "нет"} · ${p.per_week ?? 0} в неделю · язык ${p.lang ?? "?"}${p.note ? ` · ${p.note}` : ""}` : " · робот ещё не проверял"}
+        {p ? ` · лента: ${p.feed ? "есть" : "нет"} · ${p.per_week ?? 0} в неделю · язык ${p.lang ?? "?"}${p.feed ? "" : " · сбор по ссылкам на публикации со страницы сайта"}` : " · робот ещё не проверял"}
       </p>
       {a && <p>LLM: <b>{RECOMMEND[a.recommend ?? ""] ?? a.recommend}</b>
         {a.topics?.length ? ` · ${a.topics.map((t) => TOPIC[t] ?? t).join(", ")}` : ""}
