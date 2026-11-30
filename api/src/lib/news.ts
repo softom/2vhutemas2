@@ -13,7 +13,7 @@ import { widgetProfileToggle } from "./widgetChrome.ts";
 import { sectionCells } from "./sectionLayouts.ts";
 import type { CardLayout } from "./layouts.ts";
 import { sql } from "./db.ts";
-import { escapeHtml as e, entityPath } from "./site.ts";
+import { absolute, escapeHtml as e, entityPath } from "./site.ts";
 import { type CompactItem, compactParts, compactPicture, firstParagraph } from "./blocksHtml.ts";
 
 export interface NewsRow {
@@ -28,6 +28,23 @@ export interface NewsRow {
   topics: { code: string; title: string }[];
   body: unknown;
   source_title: string | null;
+}
+
+export const newsRssPath = "/api/v1/news/rss.xml";
+
+export function newsRss(rows: NewsLite[]): string {
+  const xml = (value: string) => e(value.replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, ""));
+  const items = rows.map(row => {
+    const link = xml(absolute("/entities/" + row.id));
+    const date = row.published_at ? new Date(row.published_at) : null;
+    return "<item><title>" + xml(row.title_ru) + "</title><link>" + link +
+      "</link><guid>" + link + "</guid>" +
+      (date && Number.isFinite(+date) ? "<pubDate>" + date.toUTCString() + "</pubDate>" : "") + "</item>";
+  });
+  return '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>' +
+    "<title>Вх² — Новости</title><link>" + xml(absolute("/")) + "</link>" +
+    "<description>Опубликованные новости Вх²</description><language>ru</language>" +
+    items.join("") + "</channel></rss>";
 }
 
 export interface Topic {
@@ -235,7 +252,7 @@ export function newsFeedHtml(rows: NewsRow[], opts: FeedOptions): string {
     : `<p class="news-empty-day">Сегодня новостей ещё нет.</p>`;
   const head = `<section class="news-head"><div class="news-head-main"><div class="news-title">` +
     `<h1>${e(opts.title)}</h1><p class="sub">${e(opts.lead)}</p></div>` +
-    `<nav class="news-chips" aria-label="Тема">${chips}</nav></div>` +
+    `<nav class="news-chips" aria-label="Тема">${chips}<a class="news-chip" type="application/rss+xml" href="${newsRssPath}" aria-label="RSS всех опубликованных новостей">RSS</a></nav></div>` +
     `<aside class="news-head-side"><div class="kick"><span class="sq"></span>Сегодня, ${e(dayTitle(today).title)}</div>${todayList}</aside></section>`;
 
   if (rows.length === 0) {

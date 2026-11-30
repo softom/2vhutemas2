@@ -28,6 +28,7 @@ import { authorizeToken, intakeTokens, readActiveToken } from "./routes/intakeTo
 import { entityIntake, save as saveIntake } from "./routes/entityIntake.ts";
 import { classification } from "./routes/classification.ts";
 import { setResearch } from "./routes/setResearch.ts";
+import { newsOrder, newsRss, newsRssPath } from "./lib/news.ts";
 import { newsRobot } from "./routes/newsRobot.ts";
 import { pageNotes } from "./routes/pageNotes.ts";
 import { search } from "./routes/search.ts";
@@ -77,6 +78,10 @@ app.notFound((c) =>
     },
   }, 404)
 );
+
+app.get(newsRssPath, async () => new Response(newsRss(await newsOrder(null)), {
+  headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "no-cache" },
+}));
 
 app.get("/api/v1/health", async (c: Context<AppEnv>) => {
   const db = await healthCheck();
