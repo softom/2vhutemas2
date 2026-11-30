@@ -35,9 +35,22 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
   const sources=new Map(scope.sources.map(s=>[s.uid,s.title]));
   const categories=await sql`select id,short_title from app.news_categories`;
   const names=new Map(categories.map(row=>[String(row.id),String(row.short_title)]));
-  const pages=Math.max(1,Math.ceil(ids.length/25));
+  const category=params.get("category")||"", keyword=(params.get("keyword")||"").trim();
+  const normalize=(s:string)=>s.toLocaleLowerCase("ru").replaceAll("ё","е");
+  const all=ids.map(id=>state.signals[id].at(-1));
+  const keywords=(signal:any):string[]=>signal.data.keywords||[];
+  const terms=[...new Set(all.flatMap(keywords))].sort((a,b)=>a.localeCompare(b,"ru"));
+  const signals=all.filter(s=>(!category || s.data.category_uid===category) &&
+    (!keyword || keywords(s).some(tag=>normalize(tag)===normalize(keyword))))
+    .sort((a,b)=>String(b.at).localeCompare(String(a.at))||a.uid.localeCompare(b.uid));
+  const pages=Math.max(1,Math.ceil(signals.length/25));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(params.get("page"))||1)));
-  const signals=ids.map(id=>state.signals[id].at(-1)).sort((a,b)=>String(b.at).localeCompare(String(a.at))||a.uid.localeCompare(b.uid));
+  const pageUrl=(n:number)=>{const q=new URLSearchParams(params);q.set("page",String(n));return "?"+esc(q.toString());};
+  const filters='<form method="get"><label>Категория <select name="category"><option value="">Все категории</option>'+
+    [...names].map(([id,name])=>'<option value="'+esc(id)+'"'+(id===category?' selected':'')+'>'+esc(name)+'</option>').join("")+
+    '</select></label> <label>Ключевое слово <input list="signal-tags" name="keyword" value="'+esc(keyword)+'"></label>'+
+    '<datalist id="signal-tags">'+terms.map(t=>'<option value="'+esc(t)+'"></option>').join("")+
+    '</datalist> <button type="submit">Применить</button> <a href="/robot/pipeline/signals">Сбросить</a></form>';
   const cards=await Promise.all(signals.slice((page-1)*25,page*25).map(async signal=>{
     const ev=state.evidence?.[signal.uid];
     const method=ev?.extraction_method || (ev ? (ev.quote ? "llm" : "rules") : null);
@@ -48,11 +61,14 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
       return "<p>Источник: "+esc(sources.get(f.data.source_uid)||new URL(f.data.url).hostname)+"</p>"+
         '<p>Находка: <a href="'+url+'">'+esc(f.title)+" · версия "+ref.version+"</a></p>";
     }));
-    return "<article><h3>"+esc(signal.data.event)+"</h3><p>"+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
+    return "<article><h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
       " · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
-      parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+"</article>";
+      "<p>Ключевые слова: "+(keywords(signal).map(esc).join(", ")||"не записаны")+"</p>"+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+"</article>";
   }));
-  return "<p>Активных сигналов: "+ids.length+"</p>"+cards.join("")+(pages>1?"<p>"+(page>1?'<a href="?page='+(page-1)+'">Назад</a> · ':"")+page+" / "+pages+(page<pages?' · <a href="?page='+(page+1)+'">Далее</a>':"")+"</p>":"");
+  return filters+"<p>Сигналов: "+signals.length+" из "+ids.length+"</p>"+
+    (cards.join("") || (ids.length?"<p>По этим фильтрам сигналов нет.</p>":"<p>Активных сигналов пока нет.</p>"))+
+    (pages>1?"<p>"+(page>1?'<a href="'+pageUrl(page-1)+'">Назад</a> · ':"")+page+" / "+pages+
+    (page<pages?' · <a href="'+pageUrl(page+1)+'">Далее</a>':"")+"</p>":"");
 }
 async function findings(params:URLSearchParams, showSources:boolean) {
   const scope=await read(base+"/state/source-scope.json") as {sources:Source[];at:string};

@@ -158,7 +158,8 @@ class Stage2Tests(unittest.TestCase):
                     "events": [
                         {
                             "quote": title,
-                            "event": title,
+                            "event": "Blender представил редактор геометрии",
+                            "keywords": ["Blender", "геометрия"],
                             "english": "Blender releases a new geometry editor",
                             "event_date": None,
                         }

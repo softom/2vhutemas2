@@ -11,6 +11,7 @@ import tempfile
 from uuid import UUID, uuid4
 
 from . import corpora, pilot, selection
+from .llm import LLMError
 from .signals import day, extract, interpret, ref, uid
 
 
@@ -184,7 +185,7 @@ def consolidate(state, actor, operation=None):
     state["active"] = dict(groups)
 
 
-def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_dir=None, science_llm=None):
+def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_dir=None, science_llm=None, require_llm=False, max_signal_calls=None):
     actor = str(UUID(str(actor)))
     today = today or datetime.now(timezone.utc).date()
     if not findings.is_dir():
@@ -209,15 +210,30 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
         pending = {}
         matches = {}
         skipped = defaultdict(int)
+        calls = 0
         for finding, meta in latest_findings(findings):
             interpretation = None
-            if llm and (finding["data"]["source_uid"] in pilot.BY_UID or meta.get("category_uid") and
+            cache = s.setdefault("interpretations", {})
+            cache_key = uid("signal-headline-tags-v2", finding["uid"], finding["version"])
+            interpretation = cache.get(cache_key)
+            if interpretation is None and llm and (finding["data"]["source_uid"] in pilot.BY_UID or meta.get("category_uid") and
                         finding["data"]["source_uid"] == pilot.source_uid(meta.get("approved_channel", ""))):
-                cache = s.setdefault("interpretations", {})
-                cache_key = uid("prompt-v1", llm.model, finding["uid"], finding["version"])
-                if cache_key not in cache:
-                    cache[cache_key] = interpret(finding, meta, llm)
-                interpretation = cache[cache_key]
+                if max_signal_calls is None or calls < max_signal_calls:
+                    calls += 1
+                    try:
+                        interpretation = interpret(finding, meta, llm)
+                        extract(finding, meta, interpretation)
+                    except (ValueError, LLMError):
+                        if not require_llm:
+                            raise
+                        interpretation = None
+                        skipped["signal_model_error"] += 1
+                    else:
+                        cache[cache_key] = interpretation
+            if require_llm and interpretation is None:
+                if not any(v[-1]["inputs"] == [ref(finding)] for v in s["signals"].values()):
+                    skipped["awaiting_signal"] += 1
+                    continue
             rows, reason = extract(finding, meta, interpretation)
             if reason:
                 skipped[reason] += 1

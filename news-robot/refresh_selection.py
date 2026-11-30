@@ -1,7 +1,7 @@
 """Refresh the editor queue from approved channels without changing the legacy pool."""
 import os
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from robot import consolidate, corpora, dossier, findings, pilot
 
@@ -26,7 +26,17 @@ def main():
     if not successful:
         raise RuntimeError("Не удалось прочитать ни один пилотный канал")
     published = corpora.public_news(os.environ.get("NEWS_API_BASE", "http://api:8000/api/v1"))
-    print(consolidate.run(state / "stage2", state / "findings", state, published, actor))
+    from robot import pipeline
+    from robot.llm import LLM
+    cfg = pipeline.load_config()
+    model = LLM(cfg.get("news.llm.base_url") or "https://api.polza.ai/api/v1",
+                os.environ.get("NEWS_LLM_MODEL") or cfg.get("news.llm.model"),
+                cfg.get("news.llm.api_key_env") or "POLZA_API_KEY",
+                state / "stage2" / "llm" / str(uuid4()), token_limit=300_000,
+                extra=pipeline.llm_extra(cfg))
+    limit = int(os.environ.get("NEWS_SIGNAL_CALLS_PER_RUN", "0"))
+    print(consolidate.run(state / "stage2", state / "findings", state, published, actor,
+                          llm=model if model.live else None, require_llm=True, max_signal_calls=limit))
     for record in dossier.run(root, actor):
         print("Досье", record, flush=True)
 
