@@ -9,6 +9,7 @@ from . import crawl_schedule, discover, dossier, findings, lists, pilot
 from bs4 import BeautifulSoup
 from .dossier_sources import public_request
 from .fetch import Fetcher
+from .feeds import resolve_feed
 from .state import State
 
 
@@ -36,7 +37,7 @@ def sources(root, state):
             result[source["id"]] = source
         else:
             result.pop(source["id"], None)
-    return result
+    return {key: resolve_feed(s) for key, s in result.items()}
 
 
 def html_samples(fetcher, source, seen, pages, finding_root, source_uid):

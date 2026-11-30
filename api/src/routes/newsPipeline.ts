@@ -84,6 +84,7 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     const translation=saved ? '<details><summary>Перевод Находки</summary><h4>'+esc(saved.result.translation_title)+'</h4><p style="white-space:pre-wrap">'+esc(saved.result.translation_text)+'</p></details>' : "";
     return '<article id="signal-'+esc(signal.uid)+'"><p>Поступил '+time(signal.received)+" МСК</p>"+(legacy?"<p>Заголовок из Находки</p>":"<p>Что произошло</p>")+"<h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
       " · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
+      (signal.data.synopsis?"<p><strong>"+(saved?.editorial_synopsis?"Редакторский синопсис":"Синопсис")+"</strong> · "+esc(signal.data.synopsis)+"</p>":"")+
       (keywords(signal).length?"<p>Ключевые слова: "+keywords(signal).map(esc).join(", ")+"</p>":"")+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+translation+"</article>";
   }));
   return tabs+(legacy?"<p>Правила переносили заголовок страницы. В эту выборку попадали и названия разделов сайта. Ключевые слова для этих записей не извлекались.</p>":"")+

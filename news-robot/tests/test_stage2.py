@@ -159,6 +159,7 @@ class Stage2Tests(unittest.TestCase):
                         {
                             "quote": title,
                             "event": "Blender представил редактор геометрии",
+                            "synopsis": "В Blender появился редактор геометрии.",
                             "keywords": ["моделирование", "геометрия"],
                             "english": "Blender releases a new geometry editor",
                             "event_date": None,

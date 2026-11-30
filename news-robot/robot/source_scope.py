@@ -18,7 +18,7 @@ def write(root):
         candidate = state.candidates().get(urlsplit(source.get("site") or source.get("feed") or "").hostname)
         if candidate:
             probe = candidate.get("probe") or {}
-            entries[key].update(feed=probe.get("feed"), feed_format=probe.get("feed_format"))
+            entries[key].update(feed=source.get("feed"), feed_format=source.get("feed_format") or probe.get("feed_format"))
     addresses = {**findings.JOURNALS, "wowhaus": findings.PROJECTS,
                  "modern-construction": "https://modern-construction.ru"}
     titles = {"academia-atom": "Academia. Архитектура и строительство",

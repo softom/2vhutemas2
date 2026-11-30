@@ -25,7 +25,7 @@ import yaml
 
 from . import checks, discover, learn, lists, pool, similar
 from .article import fetch_article
-from .feeds import Item, NotAFeed, item_id, parse, passes_filters
+from .feeds import resolve_feed, Item, NotAFeed, item_id, parse, passes_filters
 from .fetch import FetchError, Fetcher
 from .llm import LLM, LLMError, NoLLM, prompt
 from .state import State
@@ -92,7 +92,7 @@ def all_sources(state: State | None = None) -> list[dict]:
     if state is not None:
         ids = {s["id"] for s in data}
         data += [s for s in state.added_sources() if s["id"] not in ids]
-    return data
+    return [resolve_feed(s) for s in data]
 
 
 def load_sources(only: list[str] | None, state: State | None = None) -> list[dict]:

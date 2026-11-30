@@ -141,6 +141,10 @@ def compare(a, b, *, review=False):
     ad, bd = day(a.get("date")), day(b.get("date"))
     if ad and bd and abs((ad - bd).days) > 45:
         return None
+    if review and a.get("synopsis") and b.get("synopsis"):
+        tags = {t.casefold() for t in a.get("keywords", [])} & {t.casefold() for t in b.get("keywords", [])}
+        if len(tags) >= 2 and len(terms(a["synopsis"]).keys() & terms(b["synopsis"]).keys()) >= 4:
+            return "совпадают ключевые слова и детали события"
     vectors = [vector(t) for t in a.get("titles") or [a["title"]]]
     for title in b.get("titles") or [b.get("title", "")]:
         stage = event_stage(title, category)
@@ -170,6 +174,8 @@ class Index:
     @staticmethod
     def tokens(e):
         yield from (("url", u) for u in e.get("urls", []) + e.get("cites", []))
+        for tag in e.get("keywords", []):
+            yield ("tag", tag.casefold())
         if e.get("doi"):
             yield ("doi", e["doi"])
         for title in e.get("titles") or [e.get("title", "")]:

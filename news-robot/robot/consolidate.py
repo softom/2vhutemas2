@@ -294,13 +294,13 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
             e["primary_signals"] = [
                 r for address in e.get("primary_refs", []) for r in primary_by_url[address]
             ]
-        science = {k: e for k, e in items.items() if e["category"] == pilot.SCI}
-        index = corpora.Index(science)
+        reviewable = {k: e for k, e in items.items() if e["category"] == pilot.SCI or e.get("synopsis")}
+        index = corpora.Index(reviewable)
         s["review_pairs"] = [
             [ref(s["signals"][key][-1]), ref(s["signals"][other][-1])]
-            for key, e in science.items()
+            for key, e in reviewable.items()
             for other, _ in index.matches(e, review=True)
-            if key < other and not corpora.compare(e, science[other])
+            if key < other and not corpora.compare(e, reviewable[other])
         ]
         s.update(evidence=items, matches=matches)
         consolidate(s, actor)

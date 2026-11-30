@@ -54,6 +54,13 @@ def republished_from(text: str | None) -> str | None:
 TRACKING = re.compile(r"^(utm_|fbclid$|gclid$|yclid$|mc_|ref$|from$)")
 
 
+def resolve_feed(source):
+    # The publisher redirects this endpoint to FeedBurner. Use its reachable HTTPS mirror.
+    if (source.get("feed") or "").rstrip("/") == "https://www.archiscene.net/feed":
+        return {**source, "feed": "https://feeds2.feedburner.com/archiscene", "feed_format": "RSS"}
+    return source
+
+
 def canonical(url: str) -> str:
     parts = urlsplit(url.strip())
     query = [(k, v) for k, v in parse_qsl(parts.query) if not TRACKING.match(k)]
