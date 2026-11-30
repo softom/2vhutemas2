@@ -100,6 +100,7 @@ class Response:
 
 class Fetcher:
     def __init__(self, delay: float = 2.0, timeout: float = 25.0, max_bytes: int = 8 * 1024 * 1024):
+        self.downloaded = 0
         self.delay = delay
         self.max_bytes = max_bytes
         self.client = httpx.Client(
@@ -166,6 +167,7 @@ class Fetcher:
                     if size > self.max_bytes:
                         raise FetchError(url, "ответ больше предела")
                     chunks.append(chunk)
+                self.downloaded += 1
                 return Response(str(r.url), r.status_code, dict(r.headers), b"".join(chunks))
         except httpx.HTTPError as e:
             raise FetchError(url, f"сеть: {type(e).__name__}") from e

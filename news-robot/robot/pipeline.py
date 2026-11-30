@@ -132,11 +132,13 @@ def crawl(run: Run, sources: list[dict], fetcher: Fetcher, state: State, ignore_
     """remember=False — не запоминать etag: без отбора материалы иначе пропали бы при следующем 304."""
     run.feeds_total = len(sources)
     for src in sources:
+        start_pages = fetcher.downloaded
         f = state.feed(src["id"])
         rec = {"id": src["id"], "title": src["title"], "feed": src.get("feed") or _first(src["list_url"]),
                "status": "ok", "items": 0, "new": 0, "newest": None}
         if not src.get("feed"):
             _crawl_list(run, src, rec, fetcher, state, ignore_seen)
+            f["downloaded"] = fetcher.downloaded - start_pages
             continue
         try:
             r = fetcher.get(src["feed"], etag=None if ignore_seen else f.get("etag"),
@@ -146,7 +148,7 @@ def crawl(run: Run, sources: list[dict], fetcher: Fetcher, state: State, ignore_
                 state.ok(src["id"], None, None, None)
                 run.feeds.append(rec)
                 continue
-            items = parse(src, r.content, r.headers)
+            items = parse(src, r.content, r.headers, metadata=f)
         except NotAFeed as e:
             fails = state.fail(src["id"], str(e))
             rec.update(status=f"ошибка: {e}", fail_count=fails)
@@ -159,6 +161,8 @@ def crawl(run: Run, sources: list[dict], fetcher: Fetcher, state: State, ignore_
             log(run, "warn", "crawl", "источник не прочитан", source=src["id"], error=e.reason, fails=fails)
             run.feeds.append(rec)
             continue
+        finally:
+            f["downloaded"] = fetcher.downloaded - start_pages
         rec["items"] = len(items)
         if not items:
             rec["status"] = "лента пуста"

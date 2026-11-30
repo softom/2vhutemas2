@@ -88,10 +88,11 @@ def run(root):
             fetcher = Fetcher()
             counts = dict(created=0, revised=0, unchanged=0)
             seen = last.get("html_seen", {})
+            feed_info = {}
             pages = dict(lists=0, articles=0)
             try:
                 fetcher.client.event_hooks["request"].append(public_request)
-                samples = (islice(findings.feed_samples(fetcher, source), 20) if source.get("feed") else
+                samples = (islice(findings.feed_samples(fetcher, source, feed_info), 20) if source.get("feed") else
                            html_samples(fetcher, source, seen, pages, root / ".state/findings", uid))
                 for sample in samples:
                     if source.get("category_uid"):
@@ -108,6 +109,7 @@ def run(root):
                 delay = 15 if source.get("feed") else 60
             finally:
                 fetcher.close()
+            result.update(downloaded=fetcher.downloaded, counts=counts, **feed_info)
             if not source.get("feed"):
                 result.update(html_seen=seen, pages=pages, interval_minutes=delay)
             dossier.save(receipt, dict(feed=source.get("feed") or source["list_url"], at=now.isoformat(),

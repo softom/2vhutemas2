@@ -20,7 +20,7 @@ function time(s:string) {
   const d=new Date(s);
   return Number.isNaN(+d)?esc(s):esc(d.toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"}));
 }
-interface Source {uid:string; title:string; url:string; pilot:boolean; legacy:boolean}
+interface Source {uid:string; title:string; url:string; pilot:boolean; legacy:boolean; feed?:string; feed_format?:string; legacy_check?:{last_checked?:string; downloaded?:number; feed_format?:string; last_error?:string}}
 interface Item {uid:string; version:number; data:{source_uid:string;url:string;text:string;received_at:string;published_at:string;access:string};title:string}
 async function findingVersion(uid:string, version:number):Promise<Item|null> {
   if(!guid.test(uid) || !Number.isSafeInteger(version) || version<1)return null;
@@ -101,9 +101,37 @@ async function findings(params:URLSearchParams, showSources:boolean) {
   const href=(n:number)=>'?source='+encodeURIComponent(id)+'&amp;page='+n;
   const options=[...catalog.values()].sort((a,b)=>a.title.localeCompare(b.title,"ru"));
   const hosts=new Set(scope.sources.filter(s=>s.url).map(s=>new URL(s.url).hostname.replace(/^www\./,"")));
-  if(showSources) return '<p><strong>'+items.length+'</strong> находок · <strong>'+hosts.size+'</strong> сайтов · <strong>'+scope.sources.length+'</strong> каналов в области поиска</p>'+
-    '<p>Действующие каналы общего обхода и каналы, подключённые к сбору Находок. Перечень на '+time(scope.at)+' МСК. Количество находок — уникальные материалы шага 1 за всё время. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Находки</th></tr></thead><tbody>'+
-    options.map(s=>'<tr><td>'+external(s.url,s.title)+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+'</td><td><a href="/robot/pipeline/findings?source='+encodeURIComponent(s.uid)+'">'+(totals.get(s.uid)||0)+'</a></td></tr>').join("")+'</tbody></table>';
+  if(showSources) {
+    const now=new Date();
+    const hourly=new Date(now);
+    hourly.setUTCMinutes(60,0,0);
+    // The deployed general crawl starts daily at 04:00 Moscow time (01:00 UTC).
+    const daily=new Date(now);
+    daily.setUTCHours(1,0,0,0);
+    if(daily<=now)daily.setUTCDate(daily.getUTCDate()+1);
+    const tableRows = await Promise.all(options.map(async s => {
+      let receipt;
+      for(const folder of ["pilot-checks","approved-feed-checks"]){
+        try {receipt=await read(base+"/state/"+folder+"/"+s.uid+".json"); break;}
+        catch(err){if(!(err instanceof Deno.errors.NotFound))throw err;}
+      }
+      const legacy=s.legacy_check;
+      const at=receipt?.at || legacy?.last_checked;
+      const due=receipt?.next ? time(receipt.next) : s.pilot ? "≈ "+time(hourly.toISOString()) : s.legacy ? "≈ "+time(daily.toISOString()) : "—";
+      const pages=receipt ? (receipt.downloaded ?? (receipt.pages ? receipt.pages.lists+receipt.pages.articles : null)) : legacy?.downloaded;
+      const format=receipt?.feed_format || s.feed_format || legacy?.feed_format;
+      const url=receipt?.feed || s.feed;
+      const badge=url && /^https?:\/\//i.test(url) && (format==="RSS" || format==="Atom") ?
+        ' <a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-'+format.toLowerCase()+'.svg" width="54" height="22" alt="'+format+'"></a>' : "";
+      const error=receipt ? receipt.error : legacy?.last_error;
+      return '<tr><td>'+external(s.url,s.title)+badge+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+
+        '</td><td>'+time(at)+(error?" · ошибка":"")+'</td><td>'+due+'</td><td>'+esc(pages ?? "—")+'</td><td>'+esc(receipt?.counts?.created ?? "—")+
+        '</td><td><a href="/robot/pipeline/findings?source='+encodeURIComponent(s.uid)+'">'+(totals.get(s.uid)||0)+'</a></td></tr>';
+    }));
+    return '<p><strong>'+items.length+'</strong> находок · <strong>'+hosts.size+'</strong> сайтов · <strong>'+scope.sources.length+'</strong> каналов в области поиска</p>'+
+    '<p>Действующие каналы общего обхода и каналы, подключённые к сбору Находок. Перечень на '+time(scope.at)+' МСК. Время московское. Для одобренных источников указан ближайший разрешённый срок проверки. Страницы и новые Находки — за последний обход. Прочерк означает, что показатель не записан или неприменим. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Проверен</th><th>Следующий обход</th><th>Страниц скачано</th><th>Новых Находок</th><th>Находок всего</th></tr></thead><tbody>'+
+    tableRows.join("")+'</tbody></table>';
+  }
   return '<p>Полученные публикации, от новых к старым. Всего: '+items.length+'.</p>'+
     '<form method="get"><label>Источник <select name="source"><option value="">Все источники</option>'+options.map(s=>'<option value="'+esc(s.uid)+'" '+(id===s.uid?'selected':'')+'>'+esc(s.title)+'</option>').join("")+'</select></label> <button>Показать</button></form>'+
     '<p>По фильтру: '+rows.length+' · время московское</p>'+

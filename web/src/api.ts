@@ -416,7 +416,7 @@ export interface RobotSourceCandidate {
   count?: number;
   kinds?: Record<string, number>;
   examples?: { url: string; about?: string | null; story?: string }[];
-  probe?: { feed_format?: "RSS" | "Atom" | null; title?: string | null; lang?: string | null; feed?: string | null; per_week?: number; newest?: string | null; samples?: string[]; note?: string | null } | null;
+  probe?: { checked_at?: string; downloaded?: number; feed_format?: "RSS" | "Atom" | null; title?: string | null; lang?: string | null; feed?: string | null; per_week?: number; newest?: string | null; samples?: string[]; note?: string | null } | null;
   assessment?: { title?: string; kind?: string; recommend?: string; topics?: string[]; trust?: number; reason?: string } | null;
   decided_at?: string;
   decision_note?: string | null;

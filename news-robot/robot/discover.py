@@ -35,6 +35,7 @@ def probe(fetcher: Fetcher, url: str) -> dict:
     origin = f"https://{urlsplit(url if '//' in url else 'https://' + url).netloc}"
     result = {"domain": domain_of(url), "site": origin, "title": None, "lang": None, "feed": None,
               "per_week": 0, "newest": None, "samples": [], "note": None}
+    before = fetcher.downloaded
     feeds: list[str] = []
     try:
         r = fetcher.get(origin + "/")
@@ -75,6 +76,7 @@ def probe(fetcher: Fetcher, url: str) -> dict:
         break
     if not result["feed"] and not result["note"]:
         result["note"] = "ленты не найдено — нужен разбор страницы-списка"
+    result.update(checked_at=datetime.now(timezone.utc).isoformat(), downloaded=fetcher.downloaded-before)
     return result
 
 

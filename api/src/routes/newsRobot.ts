@@ -131,7 +131,15 @@ newsRobot.get("/candidates", async (c) => {
   }
   const learned = state?.learned ?? null;
   const categories = await sql`select id, short_title, color from app.news_categories where is_active order by sort_order,id`;
-  return c.json({ items: Object.values(state?.candidates ?? {}), pending, learned, categories });
+  const history=await readJson<Record<string,{feed?:string;feed_format?:string;checked_at?:string}>>(ROOT+"/state/candidate-probes.json");
+  const items=Object.entries(state?.candidates ?? {}).map(([domain,raw])=>{
+    const candidate=raw as {probe?:{feed?:string;feed_format?:string;checked_at?:string}};
+    const old=history?.[domain];
+    if(!candidate.probe || !old)return candidate;
+    return {...candidate,probe:{...candidate.probe,checked_at:candidate.probe.checked_at ?? old.checked_at,
+      feed_format:candidate.probe.feed_format ?? (candidate.probe.feed===old.feed ? old.feed_format : undefined)}};
+  });
+  return c.json({ items, pending, learned, categories });
 });
 
 /** Решение по кандидату или предложенный адрес — в ящик робота. */

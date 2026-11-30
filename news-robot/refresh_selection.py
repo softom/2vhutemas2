@@ -1,5 +1,6 @@
 """Refresh the editor queue from approved channels without changing the legacy pool."""
 import os
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -16,11 +17,19 @@ def main():
     source_scope.write(root)
     successful = 0
     for channel in pilot.CHANNELS:
+        report = {}
         try:
-            counts = findings.collect(root, channel, actor, limit=20)
+            counts = findings.collect(root, channel, actor, limit=20, report=report)
         except Exception as exc:
+            report["error"] = type(exc).__name__
             print(channel, type(exc).__name__, flush=True)
             continue
+        finally:
+            at = datetime.now(timezone.utc)
+            report.update(at=at.isoformat(), next=(at.replace(minute=0, second=0, microsecond=0)+timedelta(hours=1)).isoformat())
+            folder = state / "pilot-checks"
+            folder.mkdir(exist_ok=True)
+            dossier.save(folder / (pilot.source_uid(channel) + ".json"), report)
         successful += 1
         print(channel, counts, flush=True)
     if not successful:

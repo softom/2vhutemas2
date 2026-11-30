@@ -1,6 +1,7 @@
 """Публичные адреса источников действующих сборщиков для редакторского экрана."""
 from . import approved_feeds, dossier, findings, pilot, pipeline
 from .state import State, now
+from urllib.parse import urlsplit
 
 
 def write(root):
@@ -11,9 +12,13 @@ def write(root):
         key = source["id"]
         entries[key] = dict(title=source.get("title") or key,
                             url=source.get("site") or source.get("feed") or source["list_url"],
-                            legacy=True)
+                            legacy=True, legacy_check={k: state.feed(key).get(k) for k in ("last_checked", "last_error", "downloaded", "feed_format")}, feed=source.get("feed"))
     for key, source in approved.items():
         entries.setdefault(key, dict(title=source.get("title") or key, url=source.get("site") or source["feed"], legacy=False))
+        candidate = state.candidates().get(urlsplit(source.get("site") or source.get("feed") or "").hostname)
+        if candidate:
+            probe = candidate.get("probe") or {}
+            entries[key].update(feed=probe.get("feed"), feed_format=probe.get("feed_format"))
     addresses = {**findings.JOURNALS, "wowhaus": findings.PROJECTS,
                  "modern-construction": "https://modern-construction.ru"}
     titles = {"academia-atom": "Academia. Архитектура и строительство",

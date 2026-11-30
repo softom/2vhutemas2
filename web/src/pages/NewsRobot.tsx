@@ -1576,10 +1576,8 @@ function RecCard({ c, queued, queuedCategory, decide, categories }: {
   return (
     <div className="block" style={color ? {borderInlineStart:"5px solid "+color} : undefined}>
       <div className="row">
-        <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint"><SiteLink url={"https://"+c.domain}/></span><br/>
-          <small>{p?.feed ? <a href={p.feed} target="_blank" rel="noopener noreferrer">{p.feed_format || "RSS / Atom"} · лента найдена</a>
-            : !p ? "RSS / Atom ещё не проверены" : p.note?.includes("robots.txt") ? "Доступ к ленте закрыт в robots.txt"
-            : p.note?.includes("не открылась") ? "Доступность ленты не подтверждена" : "RSS / Atom не найдены"}</small></h3>
+        <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint"><SiteLink url={"https://"+c.domain}/></span> {p?.feed && /^https?:\/\//i.test(p.feed) && (p.feed_format==="RSS" || p.feed_format==="Atom") &&
+            <a href={p.feed} target="_blank" rel="noopener noreferrer"><img src={"/feed-"+p.feed_format.toLowerCase()+".svg"} width={54} height={22} alt={p.feed_format}/></a>}</h3>
         {queued ? <span className="hint">решение в очереди{selected && " · "+selected.short_title}</span> : <>
           <label>Категория сигналов <select style={color ? {borderBottom:"3px solid "+color} : undefined} value={category} onChange={e=>setCategory(e.target.value)}>
             <option value="">Выберите категорию</option>
@@ -1595,6 +1593,7 @@ function RecCard({ c, queued, queuedCategory, decide, categories }: {
           : `Ссылок из статей: ${c.count ?? 0} (${Object.entries(c.kinds ?? {}).map(([k, v]) => `${LINK_KIND[k] ?? k} ${v}`).join(", ")})`}
         {p ? ` · ${p.per_week ?? 0} в неделю · язык ${p.lang ?? "?"}${p.feed ? "" : " · сбор по ссылкам на публикации со страницы сайта"}` : " · робот ещё не проверял"}
       </p>
+      <p className="hint">Проверен: {p?.checked_at ? when(p.checked_at) : "—"} · Следующий обход: после включения · Скачано страниц: {p?.downloaded ?? "—"} · Новых Находок: —</p>
       {a && <p>LLM: <b>{RECOMMEND[a.recommend ?? ""] ?? a.recommend}</b>
         {a.topics?.length ? ` · ${a.topics.map((t) => TOPIC[t] ?? t).join(", ")}` : ""}
         {a.trust !== undefined ? ` · доверие ${a.trust}` : ""} — {a.reason}</p>}

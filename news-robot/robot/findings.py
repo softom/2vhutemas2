@@ -108,9 +108,9 @@ def save(root, source_uid, actor_uid, sample):
         return "created" if version == 1 else "revised"
 
 
-def feed_samples(fetcher, source):
+def feed_samples(fetcher, source, metadata_out=None):
     res = fetcher.get(source["feed"])
-    for item in feeds.parse(source, res.content, res.headers, finding=True):
+    for item in feeds.parse(source, res.content, res.headers, finding=True, metadata=metadata_out):
         if not feeds.passes_filters(source, item):
             continue
         content = feeds.html_text(item.content_html) if item.content_html else ""
@@ -203,12 +203,13 @@ def modern_construction(fetcher):
                                  authors=[m["content"] for m in doc.select('meta[name="citation_author"][content]')]))
 
 
-def collect(root, channel, actor_uid, limit=100, store=None):
+def collect(root, channel, actor_uid, limit=100, store=None, report=None):
     if limit < 1:
         raise ValueError("Лимит должен быть положительным")
     actor_uid = UUID(str(actor_uid))
     source_uid = pilot.source_uid(channel)
     fetcher = Fetcher()
+    counts = dict(created=0, revised=0, unchanged=0)
     try:
         if channel.startswith("openalex:"):
             samples = openalex.works(
@@ -227,11 +228,14 @@ def collect(root, channel, actor_uid, limit=100, store=None):
             source = next((s for s in sources if s["id"] == channel and s.get("feed")), None)
             if source is None:
                 raise ValueError("Неизвестная лента: " + channel)
-            samples = feed_samples(fetcher, source)
-        counts = dict(created=0, revised=0, unchanged=0)
+            samples = feed_samples(fetcher, source, report)
+            if report is not None:
+                report["feed"] = source["feed"]
         for sample in islice(samples, limit):
             result = save(store or root / ".state" / "findings", source_uid, actor_uid, sample)
             counts[result] += 1
         return counts
     finally:
+        if report is not None:
+            report.update(downloaded=fetcher.downloaded, counts=counts)
         fetcher.close()
