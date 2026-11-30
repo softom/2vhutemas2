@@ -20,11 +20,11 @@ from .feeds import Item, canonical, html_text, item_id
 from .fetch import FetchError, Fetcher
 
 
-def article_links(source: dict, html: str, base: str) -> list[str]:
+def article_entries(source: dict, html: str, base: str) -> dict[str, str]:
     pattern = re.compile(source["link_pattern"]) if source.get("link_pattern") else None
     host = urlsplit(base).netloc
     soup = BeautifulSoup(html, "lxml")
-    found: list[str] = []
+    found = {}
     selector = "article a[href], h1 a[href], h2 a[href], h3 a[href], h4 a[href], .news a[href]"
     if source.get("approved_html"):
         selector += ', a[href*="/essay/"], a[href*="/post/"]'
@@ -34,9 +34,17 @@ def article_links(source: dict, html: str, base: str) -> list[str]:
             continue
         if pattern and not pattern.search(url):
             continue
-        if url not in found:
-            found.append(url)
+        title = " ".join(a.stripped_strings)
+        card = a.find_parent(["article", "li"])
+        dates = card.select("time[datetime]") if card else []
+        marker = json.dumps([title, [t["datetime"] for t in dates]], ensure_ascii=False)
+        if url not in found or title and not json.loads(found[url])[0]:
+            found[url] = marker
     return found
+
+
+def article_links(source: dict, html: str, base: str) -> list[str]:
+    return list(article_entries(source, html, base))
 
 
 def _date(soup: BeautifulSoup) -> str | None:

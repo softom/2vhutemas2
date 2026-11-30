@@ -1493,7 +1493,7 @@ function ResonanceCard({ c, send }: {
   );
 }
 
-type SourceCategory = {id:string; short_title:string};
+type SourceCategory = {id:string; short_title:string; color:string};
 type RecommendationData = Pick<RobotOverview,"candidates"|"pending"> & {categories:SourceCategory[]};
 export function SourceRecommendations() {
   const [data,setData] = useState<RecommendationData|null>(null);
@@ -1549,7 +1549,7 @@ function Recs({ ov, act }: { ov: RecommendationData; act: Act }) {
       </div>
       <details><summary>Кандидаты на рассмотрение ({open.length})</summary>
       {open.length === 0 && <p className="notice">Рекомендаций, ждущих решения, нет.</p>}
-      {open.map((c) => <RecCard key={c.domain} c={c} categories={ov.categories} queued={queued.has(c.domain)} decide={decide} />)}
+      {open.map((c) => <RecCard key={c.domain} c={c} categories={ov.categories} queued={queued.has(c.domain)} queuedCategory={[...ov.pending].reverse().find(p=>p.action==="decide" && p.domain===c.domain)?.category_uid} decide={decide} />)}
       </details>
       {decided.length > 0 && (
         <details>
@@ -1566,17 +1566,22 @@ function Recs({ ov, act }: { ov: RecommendationData; act: Act }) {
   );
 }
 
-function RecCard({ c, queued, decide, categories }: {
-  c: RobotSourceCandidate; queued: boolean; categories:SourceCategory[]; decide: (d: string, x: "include" | "once" | "reject", category?:string) => void;
+function RecCard({ c, queued, queuedCategory, decide, categories }: {
+  c: RobotSourceCandidate; queued: boolean; queuedCategory?:string; categories:SourceCategory[]; decide: (d: string, x: "include" | "once" | "reject", category?:string) => void;
 }) {
   const [category,setCategory]=useState("");
   const p = c.probe, a = c.assessment;
+  const selected = categories.find(item=>item.id===(queued ? queuedCategory : category));
+  const color = selected && /^#[a-f0-9]{6}$/i.test(selected.color) ? selected.color : undefined;
   return (
-    <div className="block">
+    <div className="block" style={color ? {borderInlineStart:"5px solid "+color} : undefined}>
       <div className="row">
-        <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint"><SiteLink url={"https://"+c.domain}/></span></h3>
-        {queued ? <span className="hint">решение в очереди</span> : <>
-          <label>Категория сигналов <select value={category} onChange={e=>setCategory(e.target.value)}>
+        <h3 style={{ flex: 1 }}>{p?.title || c.domain} <span className="hint"><SiteLink url={"https://"+c.domain}/></span><br/>
+          <small>{p?.feed ? <a href={p.feed} target="_blank" rel="noopener noreferrer">{p.feed_format || "RSS / Atom"} · лента найдена</a>
+            : !p ? "RSS / Atom ещё не проверены" : p.note?.includes("robots.txt") ? "Доступ к ленте закрыт в robots.txt"
+            : p.note?.includes("не открылась") ? "Доступность ленты не подтверждена" : "RSS / Atom не найдены"}</small></h3>
+        {queued ? <span className="hint">решение в очереди{selected && " · "+selected.short_title}</span> : <>
+          <label>Категория сигналов <select style={color ? {borderBottom:"3px solid "+color} : undefined} value={category} onChange={e=>setCategory(e.target.value)}>
             <option value="">Выберите категорию</option>
             {categories.map(x=><option key={x.id} value={x.id}>{x.short_title}</option>)}
           </select></label>
@@ -1588,7 +1593,7 @@ function RecCard({ c, queued, decide, categories }: {
       <p className="hint">
         {c.proposed_by === "editor" ? `Предложили вы${c.note ? `: ${c.note}` : ""}`
           : `Ссылок из статей: ${c.count ?? 0} (${Object.entries(c.kinds ?? {}).map(([k, v]) => `${LINK_KIND[k] ?? k} ${v}`).join(", ")})`}
-        {p ? ` · лента: ${p.feed ? "есть" : "нет"} · ${p.per_week ?? 0} в неделю · язык ${p.lang ?? "?"}${p.feed ? "" : " · сбор по ссылкам на публикации со страницы сайта"}` : " · робот ещё не проверял"}
+        {p ? ` · ${p.per_week ?? 0} в неделю · язык ${p.lang ?? "?"}${p.feed ? "" : " · сбор по ссылкам на публикации со страницы сайта"}` : " · робот ещё не проверял"}
       </p>
       {a && <p>LLM: <b>{RECOMMEND[a.recommend ?? ""] ?? a.recommend}</b>
         {a.topics?.length ? ` · ${a.topics.map((t) => TOPIC[t] ?? t).join(", ")}` : ""}

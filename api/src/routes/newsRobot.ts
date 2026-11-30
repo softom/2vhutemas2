@@ -130,7 +130,7 @@ newsRobot.get("/candidates", async (c) => {
     if (!(e instanceof Deno.errors.NotFound)) throw e;
   }
   const learned = state?.learned ?? null;
-  const categories = await sql`select id, short_title from app.news_categories where is_active order by sort_order,id`;
+  const categories = await sql`select id, short_title, color from app.news_categories where is_active order by sort_order,id`;
   return c.json({ items: Object.values(state?.candidates ?? {}), pending, learned, categories });
 });
 

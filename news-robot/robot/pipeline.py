@@ -99,7 +99,9 @@ def load_sources(only: list[str] | None, state: State | None = None) -> list[dic
     data = all_sources(state)
     if only:
         return [s for s in data if s["id"] in only]
-    return [s for s in data if s.get("enabled", True) and (s.get("feed") or s.get("list_url"))]
+    # Approved HTML sources have a dedicated collector with a persistent polling schedule.
+    return [s for s in data if s.get("enabled", True) and not s.get("approved_html")
+            and (s.get("feed") or s.get("list_url"))]
 
 
 @dataclass

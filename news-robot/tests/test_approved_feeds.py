@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from robot import approved_feeds, discover, pilot, signals
 from robot.state import State
 
@@ -40,3 +41,22 @@ class ApprovedSourceTests(unittest.TestCase):
         rows, _ = signals.extract(finding, meta, result)
         self.assertEqual(rows[0][2]["extraction_method"], "llm")
         self.assertEqual(rows[0][2]["quote"], finding["data"]["text"])
+
+    def test_only_new_or_changed_links_download_articles(self):
+        base = "https://journal.example/"
+        class Site:
+            stamp = "2026-11-29"
+            def get(self, url):
+                html = (f'<article><a href="/post/a">A</a><time datetime="{self.stamp}"></time></article>'
+                        if url == base else "<main><h1>A</h1><p>Text</p></main>")
+                return SimpleNamespace(content=html.encode(), url=url)
+
+        site, seen = Site(), {}
+        with tempfile.TemporaryDirectory() as tmp:
+            for stamp, expected in [("2026-11-29", 1), ("2026-11-29", 0), ("2026-11-30", 1)]:
+                site.stamp = stamp
+                pages = dict(lists=0, articles=0)
+                samples = list(approved_feeds.html_samples(site, dict(list_url=base, approved_html=True),
+                               seen, pages, Path(tmp), pilot.source_uid("journal")))
+                self.assertEqual(len(samples), expected)
+                self.assertEqual(pages, dict(lists=1, articles=expected))

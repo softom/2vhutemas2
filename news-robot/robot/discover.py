@@ -57,12 +57,12 @@ def probe(fetcher: Fetcher, url: str) -> dict:
     for feed_url in dict.fromkeys(feeds):
         try:
             r = fetcher.get(feed_url)
-            items = parse({"id": "probe"}, r.content, r.headers)
+            items = parse({"id": "probe"}, r.content, r.headers, metadata=result)
         except (FetchError, NotAFeed) as e:
             if isinstance(e, FetchError) and "robots" in e.reason:
                 result["note"] = "лента закрыта robots.txt"
             continue
-        if not items:
+        if not items and not result.get("feed_format"):
             continue
         dated = [i for i in items if i.published]
         result.update(

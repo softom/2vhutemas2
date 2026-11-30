@@ -416,7 +416,7 @@ export interface RobotSourceCandidate {
   count?: number;
   kinds?: Record<string, number>;
   examples?: { url: string; about?: string | null; story?: string }[];
-  probe?: { title?: string | null; lang?: string | null; feed?: string | null; per_week?: number; newest?: string | null; samples?: string[]; note?: string | null } | null;
+  probe?: { feed_format?: "RSS" | "Atom" | null; title?: string | null; lang?: string | null; feed?: string | null; per_week?: number; newest?: string | null; samples?: string[]; note?: string | null } | null;
   assessment?: { title?: string; kind?: string; recommend?: string; topics?: string[]; trust?: number; reason?: string } | null;
   decided_at?: string;
   decision_note?: string | null;
@@ -525,7 +525,7 @@ export interface RobotOverview {
   candidates: RobotSourceCandidate[];
   judged: Record<string, "yes" | "no">;
   judged_details?: Record<string, RobotJudgedDetail>;
-  pending: { action: string; domain?: string; url?: string; story_key?: string; verdict?: string; decision?: string }[];
+  pending: { action: string; domain?: string; category_uid?: string; url?: string; story_key?: string; verdict?: string; decision?: string }[];
   learned: RobotLearned;
   prompt_view?: RobotPromptView | null;
   retriage_status?: RobotRetriageStatus | null;

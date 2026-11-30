@@ -147,11 +147,14 @@ class NotAFeed(Exception):
     pass
 
 
-def parse(source: dict, body: bytes, headers: dict[str, str], *, finding: bool = False) -> list[Item]:
+def parse(source: dict, body: bytes, headers: dict[str, str], *, finding: bool = False, metadata: dict | None = None) -> list[Item]:
     """Материалы ленты. Пустая, но настоящая лента (arXiv в выходные) — пустой список, не ошибка."""
     feed = feedparser.parse(body, response_headers={k.lower(): v for k, v in headers.items()})
     if not feed.entries and not feed.version:
         raise NotAFeed("ответ не похож на ленту")
+    if metadata is not None:
+        version = (feed.version or "").lower()
+        metadata["feed_format"] = "Atom" if version.startswith("atom") else "RSS" if version.startswith("rss") else None
     items = []
     for entry in feed.entries:
         url = entry.get("link")
