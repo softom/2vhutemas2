@@ -15,8 +15,11 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     ["/entities/new", "Создать запись", can(principal, "create_delete")],
     ["/about", "О проекте", true],
   ];
-  // Подменю пункта: раздел «Робот» (Р-96) — разделы страницы робота, только su.
   const submenus: Record<string, [string, string][]> = {
+    "/about": [
+      ["/entities/528", "Логотип"], ["/entities/529", "Философия"],
+      ["/entities/530", "Манифест"], ["/entities/531", "Обратная связь"],
+    ],
     "/robot": [["/robot/collect", "1. Сбор"], ["/robot/classify", "2. Классификатор"],
       ["/robot/news", "3. Редактор"], ["/robot/recs", "4. Источники"]],
   };
