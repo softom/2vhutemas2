@@ -20,6 +20,42 @@ function part(html: string, name: string): string {
 }
 
 /**
+ * Место подсказки — прямо под понятием, которое её открыло.
+ *
+ * Уехавшая в сторону плашка пряталась раньше, чем её успели прочесть: до
+ * неё не дотянуться мышью, а в ней — источник и цитата, по ним ходят.
+ * Поэтому подсказка встаёт под сам элемент, а если края слота не хватает —
+ * сдвигается внутрь: горизонтальной прокрутки быть не должно.
+ */
+function placeTip(tip: HTMLElement, trigger: HTMLElement, holder: HTMLElement): void {
+  const widget = tip.closest<HTMLElement>(".style-analysis");
+  if (!widget) return;
+  const parent = (tip.offsetParent as HTMLElement | null) ??
+    (holder.offsetParent as HTMLElement | null) ?? widget;
+  // Раскладку читаем до замера: без этого размеры нулевые.
+  void tip.offsetWidth;
+  const tipBox = tip.getBoundingClientRect();
+  const triggerBox = trigger.getBoundingClientRect();
+  const parentBox = parent.getBoundingClientRect();
+  const parentStyle = getComputedStyle(parent);
+  // Начало отсчёта — край внутренней рамки опоры, а не её внешний край.
+  const originX = parentBox.left + parseFloat(parentStyle.borderLeftWidth || "0");
+  const originY = parentBox.top + parseFloat(parentStyle.borderTopWidth || "0");
+  const widgetBox = widget.getBoundingClientRect();
+  let left = triggerBox.left - originX;
+  const minLeft = widgetBox.left - originX;
+  // Ширину скрытой плашки не узнать — прижимать её тогда нечем, оставляем как есть.
+  if (tipBox.width > 0) {
+    const maxLeft = widgetBox.right - tipBox.width - originX;
+    left = Math.max(minLeft, Math.min(left, Math.max(minLeft, maxLeft)));
+  }
+  tip.style.right = "auto";
+  tip.style.bottom = "auto";
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(triggerBox.bottom - originY + 4)}px`;
+}
+
+/**
  * Подсказка строки: адрес строки — связь, фаза и часть объекта (Р15).
  * Подсказка показывает ровно те свидетельства, из которых получена оценка
  * строки, — столько же, сколько показывает полный вид.
@@ -147,18 +183,25 @@ function mountInstance(widget: HTMLElement) {
       ".style-score, .style-objection, .style-plate, .style-radar-item, .style-radar-node, " +
       ".style-legend-item, .style-trait-chip, .style-objection-row",
     ) ?? trigger;
+    let tip: HTMLElement | null = null;
     const load = async () => {
-      if (trigger.dataset.hintLoaded === "true") return;
+      if (trigger.dataset.hintLoaded === "true") {
+        // Плашка уже приехала — место пересчитываем: раскладка могла поменяться.
+        if (tip) placeTip(tip, trigger, holder);
+        return;
+      }
       const hintId = trigger.dataset.styleHintId ?? "";
       if (!hintId) return;
       const html = await loadWidgetPart(hintUrl(base, trigger));
       if (!html) return;
       const template = document.createElement("template");
       template.innerHTML = html;
-      const tip = template.content.firstElementChild;
-      if (!tip) return;
+      const node = template.content.firstElementChild;
+      if (!node) return;
+      tip = node as HTMLElement;
       tip.id = hintId;
       holder.append(tip);
+      placeTip(tip, trigger, holder);
       trigger.setAttribute("aria-describedby", hintId);
       trigger.dataset.hintLoaded = "true";
     };

@@ -458,6 +458,7 @@ async def check_compact_hints(page, label: str, requests: list[str]) -> list[str
         const trigger = document.querySelector(".style-plate-link");
         const tip = trigger?.closest(".style-plate")?.querySelector(":scope > .witness-popup");
         const box = tip?.getBoundingClientRect();
+        const link = trigger?.getBoundingClientRect();
         const slot = document.querySelector(".style-summary")?.getBoundingClientRect();
         return {
             found: Boolean(tip),
@@ -467,6 +468,11 @@ async def check_compact_hints(page, label: str, requests: list[str]) -> list[str
             width: box ? Math.round(box.width) : 0,
             inside: Boolean(box && slot) &&
                 box.left >= slot.left - 1 && box.right <= slot.right + 1,
+            // Подсказка стоит прямо под понятием: её левый край — у левого
+            // края ссылки, верхний — под её низом.
+            near: Boolean(box && link) ?
+                Math.abs(box.left - link.left) <= 4 &&
+                box.top >= link.bottom - 1 && box.top - link.bottom <= 40 : false,
         };
     }""")
     if not plate["found"]:
@@ -475,10 +481,12 @@ async def check_compact_hints(page, label: str, requests: list[str]) -> list[str
         problems.append(f"{label}: подсказка плашки не показана при наведении")
     if not plate["id"] or plate["described"] != plate["id"]:
         problems.append(f"{label}: подсказка не связана с понятием — {plate}")
-    if plate["width"] > 340:
+    if plate["width"] > 400:
         problems.append(f"{label}: подсказка шире своей строки — {plate['width']} px")
     if not plate["inside"]:
         problems.append(f"{label}: подсказка вышла за край слота — {plate}")
+    if not plate["near"]:
+        problems.append(f"{label}: подсказка стоит не под понятием — {plate}")
     # Адрес запроса — понятие и его ось (Р22, Р15).
     if not requests:
         problems.append(f"{label}: подсказку не запросили")
@@ -496,12 +504,16 @@ async def check_compact_hints(page, label: str, requests: list[str]) -> list[str
         const tip = trigger?.closest(".style-radar-node, .style-radar-item")
             ?.querySelector(".witness-popup");
         const box = tip?.getBoundingClientRect();
+        const link = trigger?.getBoundingClientRect();
         const slot = document.querySelector(".style-summary")?.getBoundingClientRect();
         return {
             found: Boolean(tip),
             visible: tip ? getComputedStyle(tip).display !== "none" : false,
             inside: Boolean(box && slot) &&
                 box.left >= slot.left - 1 && box.right <= slot.right + 1,
+            near: Boolean(box && link) ?
+                Math.abs(box.left - link.left) <= 4 &&
+                box.top >= link.bottom - 1 && box.top - link.bottom <= 40 : false,
         };
     }""")
     if not node["found"]:
@@ -510,6 +522,8 @@ async def check_compact_hints(page, label: str, requests: list[str]) -> list[str
         problems.append(f"{label}: подсказка узла не показана при наведении")
     if not node["inside"]:
         problems.append(f"{label}: подсказка узла вышла за край слота — {node}")
+    if not node["near"]:
+        problems.append(f"{label}: подсказка узла стоит не под понятием — {node}")
     # Фокус с клавиатуры: подсказка появляется и без мыши (Р19).
     await page.evaluate("""() => {
         document.querySelector(".style-plate-link")?.focus();

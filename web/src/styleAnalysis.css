@@ -33,8 +33,6 @@
   --style-negation-line: #9a6467;
   --style-negation-fill: #f1e5e4;
   --style-negation-fill-2: #e8d8d7;
-  --style-tip-bg: #302921;
-  --style-tip-ink: #fff;
   --style-scale-track: #f4f0e9;
   --style-scale-mix: 38%;
   /* Цвет оси по умолчанию; секция своей оси переопределяет его (раздел 2.1). */
@@ -144,8 +142,6 @@ dialog.widget-dialog::backdrop {
 .style-analysis .style-tier1-body { min-width: 0; }
 .style-analysis .style-plates {
   display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0;
-  /* Опора подсказки: плашка понятия встаёт под строку плашек (2.14). */
-  position: relative;
 }
 .style-analysis .style-plate {
   display: inline-flex; align-items: center; gap: .3rem; max-width: 100%;
@@ -153,6 +149,8 @@ dialog.widget-dialog::backdrop {
   border: 1px solid color-mix(in srgb, var(--concept-color, var(--axis-color, #327965)) 32%, var(--line));
   background: color-mix(in srgb, var(--concept-color, var(--axis-color, #327965)) 7%, var(--surface));
   font-size: .82rem; line-height: 1.3;
+  /* Опора подсказки: плашка встаёт под саму плашку понятия (2.13.2). */
+  position: relative;
 }
 .style-analysis .style-plate-link { color: var(--text); overflow-wrap: anywhere; }
 .style-analysis .style-plate-share {
@@ -280,6 +278,8 @@ dialog.widget-dialog::backdrop {
     var(--style-negation-fill, #f1e5e4) 0 5px,
     var(--style-negation-fill-2, #e8d8d7) 5px 7px);
   color: var(--style-negation-ink, #702f32); font-size: .76rem; line-height: 1.3;
+  /* Опора подсказки: плашка встаёт под саму строку оспаривания (2.13.2). */
+  position: relative;
 }
 .style-analysis .style-objection-row .style-legend-link { color: inherit; }
 .style-analysis .style-objection-count { margin-inline-start: auto; white-space: nowrap; }
@@ -386,14 +386,18 @@ dialog.widget-dialog::backdrop {
 }
 .style-analysis .style-negative .style-objection > a { color: inherit; }
 
-/* 2.8. Подсказка со свидетельствами: одна плашка на все места (Р22, Р24). */
+/* 2.8. Подсказка со свидетельствами: одна плашка на все места (Р22, Р24).
+   Цвета — из темы сайта: подсказка светлая, в гамме карточки (решение
+   пользователя 01.12.2026). Плашка просторная: текст в ней — цитаты и
+   обоснования, в тесноте они читались плохо. */
 .style-analysis .witness-popup {
   position: absolute; z-index: 5; display: none; box-sizing: border-box;
-  width: min(100%, 34rem); max-height: min(40vh, 18rem);
+  width: min(100%, 34rem); max-height: min(50vh, 24rem);
   overflow: auto; overscroll-behavior: contain;
-  padding: .65rem .8rem; border-radius: var(--radius);
-  background: var(--style-tip-bg, #302921); color: var(--style-tip-ink, #fff);
-  font-size: .83rem; font-weight: 400; line-height: 1.4; text-align: start;
+  padding: .8rem .9rem; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); color: var(--text);
+  box-shadow: 0 .5rem 1.4rem color-mix(in srgb, var(--text) 16%, transparent);
+  font-size: .87rem; font-weight: 400; line-height: 1.55; text-align: start;
 }
 .style-analysis .style-score > .witness-popup { inset: 100% auto auto 0; }
 .style-analysis .style-objection > .witness-popup { inset: 100% 0 auto auto; }
@@ -404,10 +408,10 @@ dialog.widget-dialog::backdrop {
 .style-analysis .witness-popup :is(.hint-relation, .hint-evidence) { display: block; }
 .style-analysis .witness-popup span > span { display: block; }
 .style-analysis .witness-popup .hint-relation + .hint-relation {
-  margin-top: .55rem; padding-top: .5rem;
-  border-top: 1px solid color-mix(in srgb, var(--style-tip-ink, #fff) 35%, transparent);
+  margin-top: .7rem; padding-top: .65rem;
+  border-top: 1px solid var(--line);
 }
-.style-analysis .witness-popup a { color: var(--style-tip-ink, #fff); text-decoration: underline; }
+.style-analysis .witness-popup a { color: var(--accent); text-decoration: underline; }
 
 /* 2.9. Переход в полный режим и состояния загрузки (Р4, Р22). */
 .style-analysis .style-research {
@@ -591,33 +595,27 @@ dialog.widget-dialog::backdrop {
   display: none;
 }
 
-/* 2.13.2. Подсказка в компактной сводке: та же плашка свидетельств, но место у
-   неё своё — под строкой, от левого края строки. Плашка встаёт в строку
-   (Р24), свидетельства приходят по требованию (Р22) и в первичном HTML их
-   нет. Узлы радара — отдельно: подсказка идёт от узла и держится в схеме,
-   иначе она уехала бы за край слота. */
-.style-analysis .style-radar-item { display: block; }
+/* 2.13.2. Подсказка в компактной сводке: та же плашка свидетельств, но у
+   компактных строк свой размер — читать надо связи и обоснования целиком.
+   Точное место плашки ставит клиент: подсказка встаёт прямо под понятием,
+   которое её открыло, — уехавшая в сторону плашка пряталась раньше, чем её
+   успели прочесть (решение пользователя 01.12.2026). Правила ниже — запасной
+   случай, если клиент не смог посчитать место. */
+.style-analysis .style-radar-item { display: block; position: relative; }
+/* Подсказка узла — поверх подписей соседей: узел с подсказкой поднимается над
+   остальными, иначе плашку закрывал бы текст соседних осей. */
+.style-analysis .style-radar-node:is(:hover, :focus-within) { z-index: 6; }
 .style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row) > .witness-popup,
 .style-analysis .style-radar-node > .witness-popup {
-  /* Ширина подсказки — своя: строка сводки узкая, а читать надо связи и
-     обоснования целиком. */
-  width: max-content; max-width: min(20rem, 88vw);
+  width: max-content; max-width: min(24rem, 88vw);
 }
 .style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row):is(:hover, :focus-within) > .witness-popup,
 .style-analysis .style-radar-node:is(:hover, :focus-within) > .witness-popup {
   display: block;
 }
-/* Место подсказки — под своей строкой: опора у неё та, в которой строка
-   лежит (ряд плашек, список легенды, список чипов, список оспариваний). */
-.style-analysis :is(.style-plate, .style-legend-item, .style-trait-chip, .style-objection-row) > .witness-popup {
+.style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row) > .witness-popup,
+.style-analysis .style-radar-node > .witness-popup {
   inset: 100% auto auto 0;
-}
-/* Узел радара: подсказка идёт от узла и держится в схеме — у правой половины
-   по правому краю, у верхней и нижней — по центру. */
-.style-analysis .style-radar-node > .witness-popup { inset: 100% auto auto 0; }
-.style-analysis .style-radar-node[data-anchor="start"] .witness-popup { inset: 100% 0 auto auto; }
-.style-analysis .style-radar-node[data-anchor="middle"] .witness-popup {
-  inset: 100% auto auto 50%; translate: -50% 0;
 }
 
 /* Узкий слот: подписи в узлах не поместились бы рядом со схемой — они уходят
