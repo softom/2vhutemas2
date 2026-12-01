@@ -144,6 +144,9 @@ function mountCharts(widget: HTMLElement) {
 function scrollHost(element: HTMLElement): Element | null {
   let node = element.parentElement;
   while (node) {
+    // Модальный диалог — свой контекст прокрутки: страница под ним не крутится,
+    // и колесо не должно уходить туда.
+    if (node instanceof HTMLDialogElement) return node;
     const style = getComputedStyle(node);
     if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) {
       return node;
