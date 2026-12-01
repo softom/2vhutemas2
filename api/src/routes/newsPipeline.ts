@@ -1,3 +1,4 @@
+import { domainRegistry, sourceRating } from "../lib/sourceAuthority.ts";
 import { sql } from "../lib/db.ts";
 const base = Deno.env.get("NEWS_ROBOT_DIR") ?? "/news-robot";
 const stages = [["sources","Источники"],["findings","Находки"],["signals","Сигналы"],["stories","Консолидация"],["selection","Выбор"],["dossiers","Досье"],["analysis","Анализ редактора"],["news","Новость"],["stack","Стек"]];
@@ -133,7 +134,16 @@ async function findings(params:URLSearchParams, showSources:boolean, manage=fals
     const daily=new Date(now);
     daily.setUTCHours(1,0,0,0);
     if(daily<=now)daily.setUTCDate(daily.getUTCDate()+1);
-    const tableRows = await Promise.all(options.filter(s=>s.pilot || s.legacy).map(async s => {
+    const registry=await domainRegistry();
+    const requestedTier=params.get("tier");
+    const rated=options.filter(s=>s.pilot || s.legacy).map(s=>{
+      const rating=sourceRating({url:s.url},[],registry);
+      return {s,tier:rating.weight===1?1:rating.weight===0.25?3:2,origin:rating.origin};
+    });
+    const tiers='<nav class="pipeline-menu" aria-label="Уровень источника">'+
+      [["","Все уровни"],["1","Tier 1"],["2","Tier 2"],["3","Tier 3"]].map(([value,label])=>
+        '<a href="'+(value?'?tier='+value:'/robot/pipeline/sources')+'" '+((requestedTier||"")===value?'aria-current="page"':'')+'>'+label+'</a>').join(" ")+'</nav>';
+    const tableRows = await Promise.all(rated.filter(r=>!requestedTier || String(r.tier)===requestedTier).map(async ({s,tier,origin}) => {
       let receipt;
       for(const folder of ["pilot-checks","approved-feed-checks"]){
         try {receipt=await read(base+"/state/"+folder+"/"+s.uid+".json"); break;}
@@ -173,13 +183,13 @@ async function findings(params:URLSearchParams, showSources:boolean, manage=fals
       const badge=s.access_method==="api" ? ' <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-api.svg" width="54" height="22" alt="API"></a>' : url && /^https?:\/\//i.test(url) && (format==="RSS" || format==="Atom") ?
         ' <a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer"><img src="/feed-'+format.toLowerCase()+'.svg" width="54" height="22" alt="'+format+'"></a>' : s.access_method==="feed" && url ? " · "+external(url,"Лента") : "";
       const error=receipt ? receipt.error : legacy?.last_error;
-      return '<tr><td>'+external(s.url,s.title)+badge+'</td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+
+      return '<tr><td>'+external(s.url,s.title)+badge+'</td><td>Tier '+tier+'<br><small>'+({human:'Оценка редакции',llm:'Оценка LLM',default:'По умолчанию',context:'По типу источника'}[origin] || 'По умолчанию')+'</small></td><td>'+([s.legacy?"Общий обход":"",s.pilot?"Шаг 1":""].filter(Boolean).join(" и ")||"Архив")+
         '</td><td>'+time(at)+(error?" · ошибка":"")+'</td><td>'+control+'</td><td>'+due+'</td><td>'+esc(pages ?? "—")+'</td><td>'+esc(receipt?.counts?.created ?? "—")+
         '</td><td><a href="/robot/pipeline/findings?source='+encodeURIComponent(s.uid)+'">'+(totals.get(s.uid)||0)+'</a></td></tr>';
     }));
     return '<p><strong>'+items.length+'</strong> находок · <strong>'+hosts.size+'</strong> сайтов · <strong>'+scope.sources.length+'</strong> каналов в области поиска</p>'+
-    '<p>Действующие каналы общего обхода и каналы, подключённые к сбору Находок. Перечень на '+time(scope.at)+' МСК. Время московское. Для одобренных источников указан ближайший разрешённый срок проверки. Страницы и новые Находки — за последний обход. Прочерк означает, что показатель не записан или неприменим. Источники общего обхода могут не передавать материалы в этот шаг.</p><table><thead><tr><th>Источник</th><th>Участие в сборе</th><th>Проверен</th><th>Частота обхода</th><th>Следующий обход</th><th>Страниц скачано</th><th>Новых Находок</th><th>Находок всего</th></tr></thead><tbody>'+
-    tableRows.join("")+'</tbody></table>';
+    '<p>Действующие каналы общего обхода и каналы, подключённые к сбору Находок. Перечень на '+time(scope.at)+' МСК. Время московское. Для одобренных источников указан ближайший разрешённый срок проверки. Страницы и новые Находки — за последний обход. Прочерк означает, что показатель не записан или неприменим. Источники общего обхода могут не передавать материалы в этот шаг.</p>'+tiers+'<table><thead><tr><th>Источник</th><th>Рейтинг</th><th>Участие в сборе</th><th>Проверен</th><th>Частота обхода</th><th>Следующий обход</th><th>Страниц скачано</th><th>Новых Находок</th><th>Находок всего</th></tr></thead><tbody>'+
+    (tableRows.join("") || '<tr><td colspan="9">Источников этого уровня пока нет.</td></tr>')+'</tbody></table>';
   }
   return '<p>Полученные публикации, от новых к старым. Всего: '+items.length+'.</p>'+
     '<form method="get"><label>Источник <select name="source"><option value="">Все источники</option>'+options.map(s=>'<option value="'+esc(s.uid)+'" '+(id===s.uid?'selected':'')+'>'+esc(s.title)+'</option>').join("")+'</select></label> <button>Показать</button></form>'+

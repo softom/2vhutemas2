@@ -28,21 +28,24 @@ export async function recordDomainHits(urls:string[],tx:Tx=sql){
     select domain,hits from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as hit(domain text,hits integer)
     order by domain on conflict(domain) do update set search_hits=app.source_domains.search_hits+excluded.search_hits,last_seen_at=now()`;
 }
-export function sourceWeight(row:Row,sites:string[]=[],registry?:Registry){
+export function sourceRating(row:Row,sites:string[]=[],registry?:Registry){
   const host=domainOf(row.source_url||row.url);
   let domain=host;
   let inferred:Rating|undefined;
   while(domain){
     const rating=registry?.get(domain);
-    if(rating?.authority_source==="human")return Number(rating.authority_weight);
+    if(rating?.authority_source==="human")return {weight:Number(rating.authority_weight),origin:"human"};
     if(rating&&!inferred)inferred=rating;
     const dot=domain.indexOf(".");
     if(dot<0)break;
     domain=domain.slice(dot+1);
   }
-  if(inferred)return Number(inferred.authority_weight);
+  if(inferred)return {weight:Number(inferred.authority_weight),origin:inferred.authority_source};
   if(row.source_provider==="OpenAlex"||row.entity_type==="book"||sites.some(site=>{
     const office=domainOf(site);return !!office&&(host===office||host.endsWith("."+office));
-  }))return 1;
-  return 0.5;
+  }))return {weight:1,origin:"context"};
+  return {weight:0.5,origin:"default"};
+}
+export function sourceWeight(row:Row,sites:string[]=[],registry?:Registry){
+  return sourceRating(row,sites,registry).weight;
 }
