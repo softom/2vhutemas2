@@ -193,7 +193,7 @@ function layout(inner: string, assigned?: (CardLayout & { frame?: CardLayout["sl
   const footer = frameAttribute("site_footer");
   const sectionFrame = assigned?.explicit_card_slots &&
     (assigned.page_id === "39ee9267-1a0e-4928-b608-24bf91f68103" || assigned.page_id === "39ee9267-1a0e-4928-b608-24bf91f68102" ||
-      assigned.page_id === "39ee9267-1a0e-4928-b608-24bf91f68105" || assigned.page_id === "39ee9267-1a0e-4928-b608-24bf91f68104");
+      assigned.page_id === "39ee9267-1a0e-4928-b608-24bf91f68105" || assigned.page_id === "39ee9267-1a0e-4928-b608-24bf91f68104" || assigned.page_id === "39ee9267-1a0e-4928-b608-24bf91f68106");
   const implicit = !sectionFrame && (!cardFrame || !assigned?.explicit_card_slots);
   return `<div class="shell"${sectionFrame ? ' data-section-frame' : ""}${assigned?.grid_columns === 4 ? ' data-page-columns="4"' : ""}><div class="through" aria-hidden="true"></div><div class="through-marks" aria-hidden="true"></div>` +
     (implicit || menu ? `<header class="top" data-site-header${menu}>${siteHeader(null, "")}</header>` : "") +
@@ -206,9 +206,10 @@ pages.get("/api/v1/site-header", async (c) => {
   c.header("cache-control", "private, no-store");
   const principal = c.get("principal");
   const path = c.req.query("path")?.replace(/\/$/, "");
-  const section = path === "/authors" || path === "/objects" || path === "/lectures" ? await sectionLayout(path) : null;
+  const section = path === "/authors" || path === "/objects" || path === "/lectures" || path === "/about" ? await sectionLayout(path) : null;
   const frame = section?.explicit_card_slots ? {
-    lectureSlots: path === "/lectures" ? lectureSlots(section) : undefined,
+    aboutSlots: path === "/about" ? listSlots(section,"about_list") : undefined,
+    lectureSlots: path === "/lectures" ? listSlots(section,"lecture_list") : undefined,
     menu: section.frame.find(s => s.renderer_key === "site_menu")?.id ?? null,
     footer: section.frame.find(s => s.renderer_key === "site_footer")?.id ?? null,
   } : null;
@@ -517,8 +518,8 @@ pages.get("/objects/pattern", async c => {
 });
 pages.get("/news", (c) => newsPage(c, "/news"));
 
-function lectureSlots(layout: CardLayout) {
-  return layout.slots.filter(s => s.renderer_key === "lecture_list").map(s => ({
+function listSlots(layout: CardLayout,key: string) {
+  return layout.slots.filter(s => s.renderer_key === key).map(s => ({
     id: s.id, column:s.column_start, width:s.column_span, row:s.row_start,
   }));
 }
@@ -527,7 +528,7 @@ for (const [path, section] of Object.entries(SECTIONS)) {
   pages.get(path, async (c) => {
     if (path === "/lectures") {
       const assigned = await sectionLayout("/lectures");
-      const slots = assigned?.explicit_card_slots ? lectureSlots(assigned) : null;
+      const slots = assigned?.explicit_card_slots ? listSlots(assigned,"lecture_list") : null;
       if (slots && !slots.length) {
         return render(c, {status: 200, title: `${section.title} — ${site.name}`, description: section.lead, canonical: path,
           body: layout('<div class="lecture-layout"></div><script type="application/json" id="lecture-layout">[]</script>', assigned)});
@@ -600,9 +601,13 @@ const ABOUT_ALIASES: Record<string, string> = {
 };
 
 pages.get("/about", async (c) => {
-  const [rows, first, chips] = await Promise.all([publishedIn("project_pages"), firstCatalogPage("project_pages"), typeChips("project_pages")]);
+  const [rows, first, chips, assigned] = await Promise.all([publishedIn("project_pages"), firstCatalogPage("project_pages"), typeChips("project_pages"), sectionLayout("/about")]);
   const title = "О проекте";
   const lead = "Зачем создан 2ВХУТЕМАС, как устроен атлас и как связаться с проектом.";
+  const catalog = catalogHtml(title, lead, first, "project_pages", "Все в разделе", chips);
+  const slots = assigned?.explicit_card_slots ? listSlots(assigned,"about_list") : null;
+  const content = slots ? `<div class="section-grid about-layout" data-columns="${assigned!.grid_columns}">${slots.map(s =>
+    `<div data-section-slot="${s.id}" style="grid-column:${s.column}/span ${s.width};grid-row:${s.row}">${catalog}</div>`).join("")}</div><script type="application/json" id="about-layout">${JSON.stringify(slots)}</script>` : catalog;
   return await render(c, {
     status: 200,
     title: `${title} — ${site.name}`,
@@ -610,7 +615,7 @@ pages.get("/about", async (c) => {
     canonical: "/about",
     jsonLd: [listLd("/about", title, rows)],
     catalog: true,
-    body: layout(catalogHtml(title, lead, first, "project_pages", "Все в разделе", chips)),
+    body: layout(content, assigned),
   });
 });
 

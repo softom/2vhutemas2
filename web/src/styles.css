@@ -1173,9 +1173,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       column-gap: inherit;
       background: transparent;
     }
-    & section:has(> .catalog-head) > :is(.catalog-head, .type-chips, .filters, .list-count) {
+    & section:has(> .catalog-head):not(.about-layout section) > :is(.catalog-head, .type-chips, .filters, .list-count) {
       margin-left: var(--editorial-start);
       max-width: var(--editorial);
     }
   }
 }
+
+.about-layout .catalog-grid { display: flex; flex-direction: column; gap: 1.25rem; }
+.about-layout > [data-section-slot] { min-width: 0; }

@@ -79,6 +79,7 @@ const initialLectureSlots: import("./api").LectureSlot[] | undefined = JSON.pars
 const initialSectionShell = document.querySelector(".shell[data-section-frame]");
 const initialSectionFrame = initialSectionShell ? {
   path: window.location.pathname.replace(/\/$/, ""),
+  aboutSlots: (JSON.parse(document.getElementById("about-layout")?.textContent ?? "null") ?? undefined) as typeof initialLectureSlots,
   lectureSlots: initialLectureSlots,
   menu: initialSectionShell.querySelector<HTMLElement>(":scope > header")?.dataset.layoutSlot ?? null,
   footer: initialSectionShell.querySelector<HTMLElement>(":scope > footer")?.dataset.layoutSlot ?? null,
@@ -137,7 +138,7 @@ export function App() {
     try {
       const { html, footer, sectionFrame: frame, viewer: me } = await api.siteHeader(location.pathname);
       const path = location.pathname.replace(/\/$/, "");
-      if (path === "/authors" || path === "/objects" || path === "/lectures") setSectionFrame(frame ? {path, ...frame, lectureSlots: frame.lectureSlots} : null);
+      if (path === "/authors" || path === "/objects" || path === "/lectures" || path === "/about") setSectionFrame(frame ? {path, ...frame, aboutSlots:frame.aboutSlots, lectureSlots: frame.lectureSlots} : null);
       setHeaderHtml(html);
       setFooterHtml(footer);
       // Кука нужна, чтобы браузер показывал приватные файлы в тегах изображений.
@@ -186,11 +187,17 @@ export function App() {
 
   // Лента знака идёт через публичные страницы; рабочие экраны — без неё (Р-91).
   const frame = location.pathname.replace(/\/$/, "") === sectionFrame?.path ? sectionFrame : null;
+  const aboutCatalog = <Catalog
+              canCreate={can("create_delete")}
+              branch="project_pages"
+              title="О проекте"
+              sub="Зачем создан 2ВХУТЕМАС, как устроен атлас и как связаться с проектом."
+            />;
   const reading = ["/", "/news", "/objects", "/authors", "/about", "/lectures", "/media"].includes(location.pathname.replace(/\/$/, "")) ||
     (/^\/entities\/[^/]+$/.test(location.pathname) && location.pathname !== "/entities/new");
 
   return (
-    <div className="shell" data-editorial-catalog={["", "/news", "/objects", "/authors", "/media", "/lectures"].includes(location.pathname.replace(/\/$/, "")) || undefined}>
+    <div className="shell" data-editorial-catalog={["", "/news", "/objects", "/authors", "/media", "/lectures", "/about"].includes(location.pathname.replace(/\/$/, "")) || undefined}>
       {splash && <Splash onDone={hideSplash} />}
       {reading && <div className="through" aria-hidden="true" />}
       {reading && <div className="through-marks" aria-hidden="true" />}
@@ -288,14 +295,11 @@ export function App() {
           <Route path="/robot/recs" element={<Navigate to="/robot/pipeline/sources" replace/>}/>
           <Route path="/robot/:section" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
           <Route path="/robot/:section/:key" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
-          <Route path="/about" element={
-            <Catalog
-              canCreate={can("create_delete")}
-              branch="project_pages"
-              title="О проекте"
-              sub="Зачем создан 2ВХУТЕМАС, как устроен атлас и как связаться с проектом."
-            />
-          } />
+          <Route path="/about" element={frame?.aboutSlots ?
+            <div className="section-grid about-layout" data-columns="4">{frame.aboutSlots.map(s =>
+              <div key={s.id} data-section-slot={s.id} style={{gridColumn:`${s.column}/span ${s.width}`,gridRow:s.row}}>
+                {aboutCatalog}
+              </div>)}</div> : aboutCatalog} />
 
           <Route path="/login" element={<Login onDone={refresh} />} />
           {/* Неизвестный адрес — честное «не найдено», а не переброс на главную:
