@@ -10,6 +10,7 @@ COMPETITION = "88581555-2a26-5a0a-8183-637999ccf6f0"
 CHANNELS = {
     "wowhaus": ARCH,
     "stroygaz": ARCH,
+    "dezeen-architecture": ARCH,
     "blender": SOFT,
     "aecmag": SOFT,
     "cadmaster": SOFT,
