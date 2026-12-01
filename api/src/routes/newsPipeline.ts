@@ -47,7 +47,9 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     const row=state.relations?.[signal.uid];
     return row?.version===signal.version ? row.keywords : signal.data.keywords||[];
   };
-  const legacy=params.get("view")==="rules";
+  const target=params.get("uid");
+  if(target)ids=ids.filter(id=>id===target);
+  const legacy=target && ids.length ? methodOf(target)!=="llm" : params.get("view")==="rules";
   const modelCount=ids.filter(id=>methodOf(id)==="llm").length;
   const byView=ids.filter(id=>(methodOf(id)==="llm")!==legacy).map(id=>{
     const versions=state.signals[id];
@@ -264,36 +266,60 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         categories.map(c=>'<option value="'+esc(c.id)+'"'+(String(c.id)===selected?' selected':'')+'>'+esc(c.short_title)+'</option>').join("")+
         '</select></label> <button>Применить</button></form>';
       const stories=keys.filter(k=>!selected || state.active[k].some((id:string)=>state.signals[id]?.at(-1)?.data.category_uid===selected));
-      const rows=stories.map(k=>{
+      const siteIds=[...new Set<string>(stories.flatMap(k=>state.active[k].flatMap((id:string)=>(state.relations?.[id]?.site||[]).map((v:any)=>String(v.uid)))))]
+        .filter(id=>/^\d+$/.test(id));
+      const pages=siteIds.length ? await sql`select id::text,slug from app.entities where status='published' and id=any(${siteIds}::bigint[])` : [];
+      const slugs=new Map(pages.map(row=>[String(row.id),String(row.slug)]));
+      const signalUrl=(id:string)=>"/robot/pipeline/signals?uid="+encodeURIComponent(id);
+      const points=(v:{words:string[];score?:number})=>Math.min(40,v.words.length*20)+Math.round(60*Math.min(1,Math.max(0,v.score||0)));
+      const rows=await Promise.all(stories.map(async k=>{
         const title=state.stories[k].at(-1).data.summary;
-        const sections=state.active[k].map((id:string)=>{
+        const sections=await Promise.all(state.active[k].map(async (id:string)=>{
           const r=state.relations?.[id], signal=state.signals[id]?.at(-1);
-          if(!r || r.version!==signal?.version)return "";
-          const candidates=new Map<string,{title:string;kind:string;words:string[];score?:number}>();
+          if(!signal)return "";
+          const heading='<a href="'+signalUrl(id)+'">'+esc(signal.data.event)+'</a>';
+          const intro=(state.active[k].length>1 || title!==signal.data.event?'<h4>Сигнал · '+heading+'</h4>':'')+
+            (signal.data.synopsis?'<p>'+esc(signal.data.synopsis)+'</p>':'');
+          const links=await Promise.all((signal.inputs||[]).map(async (ref:{uid:string;version:number})=>{
+            const f=await findingVersion(ref.uid,ref.version);
+            const address=f?.data?.url;
+            const source=typeof address==="string" && /^https?:\/\//i.test(address)?'<a href="'+esc(address)+'">'+esc(f.title)+'</a> · ':"";
+            return source+'<a href="/robot/pipeline/findings?uid='+encodeURIComponent(ref.uid)+'&amp;version='+Number(ref.version)+'">Находка, версия '+Number(ref.version)+'</a>';
+          }));
+          const edge=state.source_edges?.[id];
+          if(edge?.status==="read" && signal.inputs?.some((ref:any)=>ref.uid===edge.finding?.uid && ref.version===edge.finding?.version) && /^https?:\/\//i.test(edge.url)){
+            links.push('<a href="'+esc(edge.url)+'">Проверенная публикация · '+esc(edge.source||new URL(edge.url).hostname)+'</a>');
+          }
+          const attached=intro+(links.length?'<p><strong>Материалы сигнала</strong></p><ul>'+links.map(x=>'<li>'+x+'</li>').join("")+'</ul>':'');
+          if(!r || r.version!==signal.version)return attached;
+          const candidates=new Map<string,{title:string;kind:string;href:string;words:string[];score?:number}>();
           for(const method of ["keywords","vector"]){
             const hits=[...r.signals[method].map((v:any)=>({...v,kind:"Сигнал"})),
               ...r.site.filter((v:any)=>v.method===method).map((v:any)=>({...v,kind:"Материал сайта"}))];
             for(const hit of hits){
               const key=hit.kind+"/"+hit.uid;
-              const item=candidates.get(key)??{title:hit.title,kind:hit.kind,words:[]};
+              const slug=slugs.get(String(hit.uid));
+              const href=hit.kind==="Сигнал"?signalUrl(hit.uid):slug?"/entities/"+encodeURIComponent(slug):"";
+              if(!href)continue;
+              const item=candidates.get(key)??{title:hit.title,kind:hit.kind,href,words:[]};
               if(method==="keywords")item.words=hit.words||hit.keywords||[];
               else item.score=Number(hit.score);
               candidates.set(key,item);
             }
           }
-          if(!candidates.size)return "";
-          const cards=Array.from(candidates.values(),v=>
+          if(!candidates.size)return attached;
+          const cards=Array.from(candidates.values()).sort((a,b)=>points(b)-points(a)||a.title.localeCompare(b.title,"ru")).map(v=>
             '<li style="list-style:none;border:1px solid #d6c9b8;background:#fffdf9;padding:.8rem 1rem;margin:0;overflow-wrap:anywhere">'+
-            '<small>'+esc(v.kind)+'</small><div style="font-weight:700">'+esc(v.title)+'</div>'+
+            '<small>'+esc(v.kind)+' · Оценка связи '+points(v)+'/100</small><div style="font-weight:700"><a href="'+esc(v.href)+'">'+esc(v.title)+'</a></div>'+
             (v.words.length?'<div>Ключевые слова · '+v.words.map(esc).join(", ")+'</div>':'')+
             (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>':'')+'</li>').join("");
-          const name=state.active[k].length===1 && signal.data.event===title?"Связи":"Связи сигнала · "+esc(signal.data.event);
-          return '<details style="margin-top:.65rem"><summary>'+name+' ('+candidates.size+')</summary>'+
+          return attached+'<details style="margin-top:.65rem"><summary>Найденные связи ('+candidates.size+')</summary>'+
             '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards+'</ul></details>';
-        }).join("");
+        }));
+        const single=state.active[k].length===1 && state.signals[state.active[k][0]]?.at(-1)?.data.event===title;
         return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
-          '<h3 style="margin:0;overflow-wrap:anywhere">'+esc(title)+'</h3>'+sections+'</article>';
-      });
+          '<h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(state.active[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+sections.join("")+'</article>';
+      }));
       body=filter+"<p>Всего: "+stories.length+'</p><div style="display:grid;gap:1rem">'+rows.join("")+'</div>';
     }
   }else{
