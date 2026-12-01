@@ -136,6 +136,10 @@ function mountCharts(widget: HTMLElement) {
  * прокрутки» (решение пользователя 01.12.2026). Теперь колесо прокручивает
  * страницу (или диалог полного вида), а длинный список читается по полосе
  * прокрутки и с клавиатуры.
+ *
+ * Обработчик один на документ: в полном виде подсказки приходят от сервера
+ * вместе с разметкой, клиент их не подключает — иначе правило работало бы
+ * только в компактной сводке.
  */
 function scrollHost(element: HTMLElement): Element | null {
   let node = element.parentElement;
@@ -147,6 +151,27 @@ function scrollHost(element: HTMLElement): Element | null {
     node = node.parentElement;
   }
   return document.scrollingElement;
+}
+
+let wheelBound = false;
+
+function bindWheel(): void {
+  if (wheelBound) return;
+  wheelBound = true;
+  document.addEventListener("wheel", (event) => {
+    const target = event.target as Element | null;
+    const tip = target?.closest?.(".witness-popup");
+    if (!tip) return;
+    const host = scrollHost(tip as HTMLElement);
+    if (!host) return;
+    // Колесо уходит тому, кто ещё может прокрутиться: сначала страница (или
+    // диалог полного вида), а если она уже в конце — сама подсказка со своим
+    // длинным списком. Плашка никогда не забирает колесо себе насильно.
+    const rest = host.scrollHeight - host.clientHeight - host.scrollTop;
+    if (event.deltaY > 0 ? rest <= 1 : host.scrollTop <= 1) return;
+    event.preventDefault();
+    host.scrollBy({ top: event.deltaY, left: event.deltaX });
+  }, { passive: false });
 }
 
 /** Один экземпляр виджета: свои вкладки, своя кнопка и свои подсказки. */
@@ -254,13 +279,6 @@ function mountInstance(widget: HTMLElement) {
       element.addEventListener("mouseenter", show);
       element.addEventListener("mouseleave", hideSoon);
       element.addEventListener("focusout", hideOnFocusOut);
-      // Колесо над подсказкой уходит странице, а не в саму плашку.
-      element.addEventListener("wheel", (event) => {
-        const host = scrollHost(element);
-        if (!host) return;
-        event.preventDefault();
-        host.scrollBy({ top: event.deltaY, left: event.deltaX });
-      }, { passive: false });
       trigger.setAttribute("aria-describedby", hintId);
       trigger.dataset.hintLoaded = "true";
     };
@@ -281,6 +299,8 @@ function mountInstance(widget: HTMLElement) {
  * Подключение виджетов: каждый экземпляр на странице — отдельно (Р14).
  */
 export function mountStyleAnalysis(root: ParentNode = document) {
+  // Колесо над подсказкой: правило одно на страницу (см. bindWheel).
+  bindWheel();
   root.querySelectorAll<HTMLElement>(".style-analysis[data-style-uid]").forEach((widget) => {
     mountInstance(widget);
   });
