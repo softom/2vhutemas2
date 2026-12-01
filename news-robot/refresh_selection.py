@@ -27,7 +27,7 @@ def main():
         attempted += 1
         report = {}
         try:
-            counts = findings.collect(root, channel, actor, limit=20, report=report)
+            counts = findings.collect(root, channel, actor, limit=20, report=report, full_feed=row.get("full_feed", False))
         except Exception as exc:
             report["error"] = type(exc).__name__
             print(channel, type(exc).__name__, flush=True)

@@ -1,3 +1,4 @@
+import { domainRegistry, sourceRating } from "../lib/sourceAuthority.ts";
 import { pipelinePage } from "./newsPipeline.ts";
 import { Hono } from "hono";
 import type { AppEnv } from "../lib/http.ts";
@@ -76,6 +77,13 @@ export const selection = new Hono<AppEnv>();
 selection.use("*", async (c, next) => {
   permit(c.get("principal"), "edit");
   await next();
+});
+selection.post("/feed-policy", async c => {
+  const urls:unknown=await c.req.json();
+  if(!Array.isArray(urls) || !urls.every(url=>typeof url==="string"))
+    throw new ApiError("validation_failed","Ожидался список адресов источников");
+  const registry=await domainRegistry();
+  return c.json(urls.filter(url=>sourceRating({url},[],registry).weight===1));
 });
 selection.get("/pipeline/:step", async c => {
   c.header("Cache-Control","private, no-store");

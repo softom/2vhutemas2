@@ -108,10 +108,10 @@ def save(root, source_uid, actor_uid, sample):
         return "created" if version == 1 else "revised"
 
 
-def feed_samples(fetcher, source, metadata_out=None):
+def feed_samples(fetcher, source, metadata_out=None, *, full_feed=False):
     res = fetcher.get(source["feed"])
     for item in feeds.parse(source, res.content, res.headers, finding=True, metadata=metadata_out):
-        if not feeds.passes_filters(source, item):
+        if not full_feed and not feeds.passes_filters(source, item):
             continue
         content = feeds.html_text(item.content_html) if item.content_html else ""
         text = content or item.summary
@@ -203,7 +203,7 @@ def modern_construction(fetcher):
                                  authors=[m["content"] for m in doc.select('meta[name="citation_author"][content]')]))
 
 
-def collect(root, channel, actor_uid, limit=100, store=None, report=None):
+def collect(root, channel, actor_uid, limit=100, store=None, report=None, full_feed=False):
     if limit < 1:
         raise ValueError("Лимит должен быть положительным")
     actor_uid = UUID(str(actor_uid))
@@ -228,10 +228,10 @@ def collect(root, channel, actor_uid, limit=100, store=None, report=None):
             source = next((s for s in sources if s["id"] == channel and s.get("feed")), None)
             if source is None:
                 raise ValueError("Неизвестная лента: " + channel)
-            samples = feed_samples(fetcher, source, report)
+            samples = feed_samples(fetcher, source, report, full_feed=full_feed)
             if report is not None:
                 report["feed"] = source["feed"]
-        for sample in islice(samples, limit):
+        for sample in islice(samples, None if full_feed else limit):
             result = save(store or root / ".state" / "findings", source_uid, actor_uid, sample)
             counts[result] += 1
         return counts

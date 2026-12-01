@@ -76,6 +76,10 @@ def run(root):
     folder.mkdir(parents=True, exist_ok=True)
     with dossier.lock(folder / "run.lock"):
         scope = source_scope.write(root)
+        from . import pipeline
+        for source in pipeline.load_sources(None, state=state):
+            if scope[source["id"]]["full_feed"] and source.get("feed"):
+                approved.setdefault(source["id"], source)
         for channel, source in approved.items():
             if channel in pilot.ACTIVE_CHANNELS:
                 continue
@@ -93,7 +97,7 @@ def run(root):
             pages = dict(lists=0, articles=0)
             try:
                 fetcher.client.event_hooks["request"].append(public_request)
-                samples = (islice(findings.feed_samples(fetcher, source, feed_info), 20) if source.get("feed") else
+                samples = (islice(findings.feed_samples(fetcher, source, feed_info, full_feed=row["full_feed"]), None if row["full_feed"] else 20) if source.get("feed") else
                            html_samples(fetcher, source, seen, pages, root / ".state/findings", uid))
                 for sample in samples:
                     if source.get("category_uid"):
