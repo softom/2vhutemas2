@@ -265,21 +265,36 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         '</select></label> <button>Применить</button></form>';
       const stories=keys.filter(k=>!selected || state.active[k].some((id:string)=>state.signals[id]?.at(-1)?.data.category_uid===selected));
       const rows=stories.map(k=>{
-        const details=state.active[k].map((id:string)=>{
+        const title=state.stories[k].at(-1).data.summary;
+        const sections=state.active[k].map((id:string)=>{
           const r=state.relations?.[id], signal=state.signals[id]?.at(-1);
           if(!r || r.version!==signal?.version)return "";
-          const groups=["keywords","vector"].map(method=>{
+          const candidates=new Map<string,{title:string;kind:string;words:string[];score?:number}>();
+          for(const method of ["keywords","vector"]){
             const hits=[...r.signals[method].map((v:any)=>({...v,kind:"Сигнал"})),
               ...r.site.filter((v:any)=>v.method===method).map((v:any)=>({...v,kind:"Материал сайта"}))];
-            if(!hits.length)return "";
-            return "<h4>"+(method==="keywords"?"По ключевым словам":"По векторной близости")+"</h4><ul>"+
-              hits.map(v=>"<li>"+v.kind+" · "+esc(v.title)+" · "+esc(method==="keywords"?(v.words||v.keywords).join(", "):Number(v.score).toFixed(2))+"</li>").join("")+"</ul>";
-          }).join("");
-          return groups?"<details><summary>Связи сигнала · "+esc(signal.data.event)+"</summary>"+groups+"</details>":"";
+            for(const hit of hits){
+              const key=hit.kind+"/"+hit.uid;
+              const item=candidates.get(key)??{title:hit.title,kind:hit.kind,words:[]};
+              if(method==="keywords")item.words=hit.words||hit.keywords||[];
+              else item.score=Number(hit.score);
+              candidates.set(key,item);
+            }
+          }
+          if(!candidates.size)return "";
+          const cards=Array.from(candidates.values(),v=>
+            '<li style="list-style:none;border:1px solid #d6c9b8;background:#fffdf9;padding:.8rem 1rem;margin:0;overflow-wrap:anywhere">'+
+            '<small>'+esc(v.kind)+'</small><div style="font-weight:700">'+esc(v.title)+'</div>'+
+            (v.words.length?'<div>Ключевые слова · '+v.words.map(esc).join(", ")+'</div>':'')+
+            (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>':'')+'</li>').join("");
+          const name=state.active[k].length===1 && signal.data.event===title?"Связи":"Связи сигнала · "+esc(signal.data.event);
+          return '<details style="margin-top:.65rem"><summary>'+name+' ('+candidates.size+')</summary>'+
+            '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards+'</ul></details>';
         }).join("");
-        return "<li>"+esc(state.stories[k].at(-1).data.summary)+details+"</li>";
+        return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
+          '<h3 style="margin:0;overflow-wrap:anywhere">'+esc(title)+'</h3>'+sections+'</article>';
       });
-      body=filter+"<p>Всего: "+stories.length+"</p><ul>"+rows.join("")+"</ul>";
+      body=filter+"<p>Всего: "+stories.length+'</p><div style="display:grid;gap:1rem">'+rows.join("")+'</div>';
     }
   }else{
     const list=[];
