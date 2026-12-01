@@ -154,8 +154,29 @@ function objectionMark(concept: AxisConcept): string {
   } ист."></span>`;
 }
 
+/**
+ * Адреса подсказок сводки: у каждого понятия — свой. Префикс экземпляра
+ * общий, номер — внутри экземпляра, поэтому два виджета на странице адреса
+ * не делят (Р13).
+ */
+type HintIds = (kind: string) => string;
+
+function hintIds(prefix: string): HintIds {
+  let n = 0;
+  return (kind: string) => `compact-hint-${e(prefix)}-${kind}-${++n}`;
+}
+
+/**
+ * Адрес подсказки понятия: понятие и его ось. Самих свидетельств в
+ * первичном HTML нет — они приходят по требованию (Р22), поэтому в разметке
+ * лежит только адрес.
+ */
+function conceptHintAttrs(concept: AxisConcept, axis: ConceptAxis, hintId: string): string {
+  return ` data-style-concept="${e(String(concept.link.other_id))}" data-style-axis="${e(axis)}" data-style-hint-id="${e(hintId)}"`;
+}
+
 /** Плашка понятия: знак, название, доля. Прямоугольная, со скруглением Вх². */
-function plateHtml(concept: AxisConcept, total: number, axis: ConceptAxis): string {
+function plateHtml(concept: AxisConcept, total: number, axis: ConceptAxis, ids: HintIds): string {
   const color = conceptColor(concept.link.concept_color);
   const style = color ? ` style="--concept-color:${color}"` : "";
   const supported = concept.sources.size > 0;
@@ -166,13 +187,13 @@ function plateHtml(concept: AxisConcept, total: number, axis: ConceptAxis): stri
     concept.objections.size ? ' data-objected="true"' : ""
   }>${conceptMark(concept.link, axis)}<a class="style-plate-link" href="${
     e(entityPath(concept.link.other_slug))
-  }" title="${e(concept.link.other_title)}">${e(concept.link.other_title)}</a>${
+  }"${conceptHintAttrs(concept, axis, ids("plate"))}>${e(concept.link.other_title)}</a>${
     share_markup
   }${objectionMark(concept)}</span>`;
 }
 
 /** Пункт легенды кольца: знак, ссылка, доля. */
-function legendHtml(concept: AxisConcept, total: number, axis: ConceptAxis): string {
+function legendHtml(concept: AxisConcept, total: number, axis: ConceptAxis, ids: HintIds): string {
   const color = conceptColor(concept.link.concept_color);
   const style = color ? ` style="--concept-color:${color}"` : "";
   const supported = concept.sources.size > 0;
@@ -180,7 +201,7 @@ function legendHtml(concept: AxisConcept, total: number, axis: ConceptAxis): str
     e(conceptKey(concept))
   }"${style}>${conceptMark(concept.link, axis, 14)}<a class="style-legend-link" href="${
     e(entityPath(concept.link.other_slug))
-  }" title="${e(concept.link.other_title)}">${e(concept.link.other_title)}</a>${
+  }"${conceptHintAttrs(concept, axis, ids("legend"))}>${e(concept.link.other_title)}</a>${
     supported ? `<span class="style-legend-share">${shareText(concept.sources.size, total)}%</span>` : ""
   }${objectionMark(concept)}</li>`;
 }
@@ -189,7 +210,7 @@ function legendHtml(concept: AxisConcept, total: number, axis: ConceptAxis): str
  * Понятия без положительной поддержки: в кольцо положительных они не попадают
  * и выходят отдельной штрихованной строкой под легендой оси (Р2.5).
  */
-function objectionRows(concepts: AxisConcept[], axis: ConceptAxis): string {
+function objectionRows(concepts: AxisConcept[], axis: ConceptAxis, ids: HintIds): string {
   const rows = concepts.filter((c) => c.sources.size === 0 && c.objections.size > 0);
   if (!rows.length) return "";
   return `<ul class="style-objections">${
@@ -198,7 +219,7 @@ function objectionRows(concepts: AxisConcept[], axis: ConceptAxis): string {
         conceptMark(c.link, axis, 14)
       }<a class="style-legend-link" href="${
         e(entityPath(c.link.other_slug))
-      }" title="${e(c.link.other_title)}">${e(c.link.other_title)}</a><span class="style-objection-count">Оспаривается: ${
+      }"${conceptHintAttrs(c, axis, ids("obj"))}>${e(c.link.other_title)}</a><span class="style-objection-count">Оспаривается: ${
         c.objections.size
       } ист.</span></li>`
     ).join("")
@@ -224,14 +245,14 @@ function conceptSegments(concepts: AxisConcept[], total: number): ChartSegment[]
  * «Направление (стиль)» снова читается списком — как до кольцового режима.
  * Кольца остались в ярусе 2, где несёт доли методов и слои здания.
  */
-function stylesRow(concepts: AxisConcept[], total: number): string {
+function stylesRow(concepts: AxisConcept[], total: number, ids: HintIds): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
   const body = `<div class="style-plates">${
-    supported.map((c) => plateHtml(c, total, "art_styles")).join("")
+    supported.map((c) => plateHtml(c, total, "art_styles", ids)).join("")
   }</div>`;
   return `<section class="style-tier1-item" data-axis="art_styles"><h3 class="style-tier1-title">${
     e(AXIS_SHORT.art_styles)
-  }</h3><div class="style-tier1-body">${body}${objectionRows(concepts, "art_styles")}</div></section>`;
+  }</h3><div class="style-tier1-body">${body}${objectionRows(concepts, "art_styles", ids)}</div></section>`;
 }
 
 /**
@@ -274,7 +295,13 @@ function nodeName(title: string): string {
  * нулём и оспариванием (Р2.5): нулевую категорию не прячем (решение
  * пользователя 29.11.2026).
  */
-function methodNode(concept: AxisConcept, total: number, spot: RadarNodeSpot): string {
+function methodNode(
+  concept: AxisConcept,
+  total: number,
+  spot: RadarNodeSpot,
+  axis: ConceptAxis,
+  ids: HintIds,
+): string {
   const color = conceptColor(concept.link.concept_color);
   const supported = concept.sources.size > 0;
   const value = supported
@@ -290,8 +317,9 @@ function methodNode(concept: AxisConcept, total: number, spot: RadarNodeSpot): s
     `data-anchor="${spot.anchor}" data-valign="${spot.valign}" ` +
     `style="--dx:${spot.dx};--dy:${spot.dy}${
       color ? `;--concept-color:${color}` : ""
-    }"><a class="style-radar-link" href="${e(entityPath(concept.link.other_slug))}" ` +
-    `title="${e(concept.link.other_title)}">${body}</a></div>`;
+    }"><a class="style-radar-link" href="${e(entityPath(concept.link.other_slug))}"${
+      conceptHintAttrs(concept, axis, ids("method"))
+    }>${body}</a></div>`;
 }
 
 /**
@@ -307,18 +335,22 @@ function traitNode(
   count: number,
   concepts: AxisConcept[],
   spot: RadarNodeSpot,
+  axis: ConceptAxis,
+  ids: HintIds,
 ): string {
+  // Признак — в своём блоке: подсказка встаёт рядом с ним, а не поверх
+  // названия слоя (Р24 — плашка встаёт в строку).
   const links = concepts.map((concept) => {
     const objected = concept.sources.size === 0 && concept.objections.size > 0;
-    return `<a class="style-radar-link${
+    return `<span class="style-radar-item"><a class="style-radar-link${
       objected ? " style-radar-link--objected" : ""
-    }" href="${e(entityPath(concept.link.other_slug))}" title="${
-      e(concept.link.other_title)
-    }">${nodeName(concept.link.other_title)}${
+    }" href="${e(entityPath(concept.link.other_slug))}"${
+      conceptHintAttrs(concept, axis, ids("trait"))
+    }>${nodeName(concept.link.other_title)}${
       objected
         ? `<span class="style-radar-objection"> · оспаривается (${concept.objections.size} ист.)</span>`
         : ""
-    }</a>`;
+    }</a></span>`;
   }).join("");
   return `<div class="style-radar-node" data-chart-key="layer-${e(layer.key)}" ` +
     `data-anchor="${spot.anchor}" data-valign="${spot.valign}" ` +
@@ -340,6 +372,7 @@ function methodsChart(
   total: number,
   prefix: string,
   charts: ChartOptions,
+  ids: HintIds,
 ): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
   const ring = donutSvg({
@@ -369,25 +402,27 @@ function methodsChart(
     label: `Методы формообразования: ${concepts.length} понятий`,
   });
   const spots = radarNodeSpots(axes);
-  const nodes = concepts.map((c, index) => methodNode(c, total, spots[index])).join("");
+  const nodes = concepts.map((c, index) =>
+    methodNode(c, total, spots[index], "form_method", ids)
+  ).join("");
   const legend = `<ul class="style-legend">${
-    supported.map((c) => legendHtml(c, total, "form_method")).join("")
+    supported.map((c) => legendHtml(c, total, "form_method", ids)).join("")
   }</ul>`;
   return `<section class="style-chart" data-axis="form_method"><h3 class="style-chart-title">${
     e(AXIS_SHORT.form_method)
   }</h3><div class="style-chart-body"><div class="style-chart-figure">${ring}` +
     `<div class="style-radar-stage">${radar}${nodes}</div></div>${legend}</div>${
-    objectionRows(concepts, "form_method")
+    objectionRows(concepts, "form_method", ids)
   }</section>`;
 }
 
 /** Микро-чип признака: знак и короткое название, цвет — цвет слоя. */
-function traitChip(concept: AxisConcept, layer: TraitLayer): string {
+function traitChip(concept: AxisConcept, layer: TraitLayer, axis: ConceptAxis, ids: HintIds): string {
   return `<li class="style-trait-chip" data-chart-key="layer-${e(layer.key)}" style="--concept-color:${
     layer.color
-  }">${conceptMark(concept.link, "morphological_trait", 14, false)}<a class="style-trait-link" href="${
+  }">${conceptMark(concept.link, axis, 14, false)}<a class="style-trait-link" href="${
     e(entityPath(concept.link.other_slug))
-  }" title="${e(concept.link.other_title)}">${e(concept.link.other_title)}</a>${
+  }"${conceptHintAttrs(concept, axis, ids("trait"))}>${e(concept.link.other_title)}</a>${
     objectionMark(concept)
   }</li>`;
 }
@@ -405,7 +440,12 @@ function traitChip(concept: AxisConcept, layer: TraitLayer): string {
  * вырождалась в точку, профиль — в отрезок (решение пользователя
  * 29.11.2026: «не прятать категории с 0%»).
  */
-function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptions): string {
+function traitsChart(
+  concepts: AxisConcept[],
+  prefix: string,
+  charts: ChartOptions,
+  ids: HintIds,
+): string {
   const supported = concepts.filter((c) => c.sources.size > 0);
   const groups = new Map<string, { layer: TraitLayer; concepts: AxisConcept[] }>();
   // В слое собираются все признаки оси, в том числе те, у которых нет
@@ -467,7 +507,7 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
   });
   const spots = radarNodeSpots(axes);
   const nodes = order.map((layer, index) =>
-    traitNode(layer, countOf(layer), allOf(layer), spots[index])
+    traitNode(layer, countOf(layer), allOf(layer), spots[index], "morphological_trait", ids)
   ).join("");
   const layers = `<ul class="style-layers">${
     order.map((layer) => {
@@ -484,10 +524,12 @@ function traitsChart(concepts: AxisConcept[], prefix: string, charts: ChartOptio
   }</h3>${layers}<div class="style-chart-body"><div class="style-chart-figure">${ring}` +
     `<div class="style-radar-stage">${radar}${nodes}</div></div><ul class="style-traits">${
       order.flatMap((layer) =>
-        allOf(layer).filter((c) => c.sources.size > 0).map((c) => traitChip(c, layer))
+        allOf(layer).filter((c) => c.sources.size > 0).map((c) =>
+          traitChip(c, layer, "morphological_trait", ids)
+        )
       ).join("")
     }</ul></div>${
-    objectionRows(concepts, "morphological_trait")
+    objectionRows(concepts, "morphological_trait", ids)
   }</section>`;
 }
 
@@ -567,6 +609,7 @@ interface CompactSummary {
  */
 function compactSummary(links: Relation[], prefix: string, charts: ChartOptions = {}): CompactSummary {
   const axes = axisSummaries(links);
+  const ids = hintIds(prefix);
   const sources = new Set<number>();
   let relations = 0;
   for (const link of links) {
@@ -586,7 +629,7 @@ function compactSummary(links: Relation[], prefix: string, charts: ChartOptions 
       `<section class="style-tier1-item" data-axis="art_epochs"><h3 class="style-tier1-title">${
         e(AXIS_SHORT.art_epochs)
       }</h3><div class="style-tier1-body"><div class="style-plates">${
-        epochs.map((c) => plateHtml(c, total, "art_epochs")).join("")
+        epochs.map((c) => plateHtml(c, total, "art_epochs", ids)).join("")
       }</div></div></section>`,
     );
   }
@@ -594,19 +637,19 @@ function compactSummary(links: Relation[], prefix: string, charts: ChartOptions 
   const styles = ranked(axes.get("art_styles")!);
   if (styles.length) {
     axesFilled++;
-    tier1.push(stylesRow(styles, axes.get("art_styles")!.total));
+    tier1.push(stylesRow(styles, axes.get("art_styles")!.total, ids));
   }
 
   const methods = ranked(axes.get("form_method")!);
   if (methods.length) {
     axesFilled++;
-    tier2.push(methodsChart(methods, axes.get("form_method")!.total, prefix, charts));
+    tier2.push(methodsChart(methods, axes.get("form_method")!.total, prefix, charts, ids));
   }
 
   const traits = ranked(axes.get("morphological_trait")!);
   if (traits.length) {
     axesFilled++;
-    tier2.push(traitsChart(traits, prefix, charts));
+    tier2.push(traitsChart(traits, prefix, charts, ids));
   }
 
   if (!tier1.length && !tier2.length) return { html: "", hasDiagrams: false };
@@ -682,6 +725,25 @@ function rowWitnesses(links: Relation[], address: RowAddress): Witnesses {
       if ((q.zone ?? "") !== address.zone) continue;
       addWitness(witnesses, link, q);
     }
+  }
+  return witnesses;
+}
+
+/**
+ * Свидетельства понятия в компактной сводке: все связи этого понятия по этой
+ * оси — с ролями, обоснованиями и цитатами.
+ *
+ * Плашка сводки показывает понятие сразу: без фазы и части объекта, поэтому
+ * и связи здесь — все, а не одна строка профиля. Отрицание — среди них, со
+ * своей ролью и своим обоснованием: штриховка на плашке без причины была бы
+ * немой (Р2.5).
+ */
+function conceptWitnesses(links: Relation[], conceptId: number, axis: ConceptAxis): Witnesses {
+  const witnesses: Witnesses = new Map();
+  for (const link of links) {
+    if (Number(link.other_id) !== conceptId) continue;
+    if (link.other_type_code !== axis) continue;
+    for (const q of link.citations) addWitness(witnesses, link, q);
   }
   return witnesses;
 }
@@ -996,6 +1058,27 @@ export function styleAnalysisHintHtml(
   const wanted = Number(linkId);
   if (!Number.isFinite(wanted)) return "";
   const witnesses = rowWitnesses(set.links, {linkId: wanted, phase: phase ?? "", zone: zone ?? ""});
+  if (!witnesses.size) return "";
+  return witnessPopup(witnesses);
+}
+
+/**
+ * Свидетельства понятия компактной сводки — для подсказки, которая приходит
+ * по требованию (Р22). Адрес — понятие и его ось: плашка сводки показывает
+ * понятие сразу, без фазы и части объекта, поэтому и связи — все.
+ *
+ * Ось проверяется: адрес приходит от клиента, и чужая ось не должна
+ * выдавать чужие свидетельства.
+ */
+export function styleAnalysisConceptHintHtml(
+  set: PublicRelationSet,
+  conceptId: number,
+  axis: string,
+): string {
+  const wanted = Number(conceptId);
+  if (!Number.isFinite(wanted)) return "";
+  if (!(AXIS_ORDER as readonly string[]).includes(axis)) return "";
+  const witnesses = conceptWitnesses(set.links, wanted, axis as ConceptAxis);
   if (!witnesses.size) return "";
   return witnessPopup(witnesses);
 }

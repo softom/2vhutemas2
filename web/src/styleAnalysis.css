@@ -144,6 +144,8 @@ dialog.widget-dialog::backdrop {
 .style-analysis .style-tier1-body { min-width: 0; }
 .style-analysis .style-plates {
   display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0;
+  /* Опора подсказки: плашка понятия встаёт под строку плашек (2.14). */
+  position: relative;
 }
 .style-analysis .style-plate {
   display: inline-flex; align-items: center; gap: .3rem; max-width: 100%;
@@ -165,6 +167,8 @@ dialog.widget-dialog::backdrop {
 .style-analysis .style-legend {
   display: block; min-width: 0; list-style: none; margin: 0; padding: 0; width: 100%;
   font-size: .78rem; line-height: 1.3;
+  /* Опора подсказки: подсказка пункта легенды встаёт под легенду (2.14). */
+  position: relative;
 }
 .style-analysis .style-legend-item {
   display: inline; min-width: 0; box-decoration-break: clone;
@@ -240,6 +244,8 @@ dialog.widget-dialog::backdrop {
   /* Запас справа: последний чип в строке — inline-элемент, и его отступ с
      полем не должны выходить за край слота (иначе горизонтальная прокрутка). */
   padding-inline-end: .45rem;
+  /* Опора подсказки: подсказка чипа признака встаёт под список чипов (2.14). */
+  position: relative;
 }
 /* Признак — «плашка» без рамки: заливка слоя и знак помечают слой, а текст
    переносится по словам и не обрезается. */
@@ -264,6 +270,8 @@ dialog.widget-dialog::backdrop {
 }
 .style-analysis .style-objections {
   list-style: none; margin: .25rem 0 0; padding: 0;
+  /* Опора подсказки: подсказка строки оспаривания встаёт под список (2.14). */
+  position: relative;
 }
 .style-analysis .style-objection-row {
   display: flex; align-items: center; gap: .3rem; margin-top: .2rem;
@@ -583,6 +591,35 @@ dialog.widget-dialog::backdrop {
   display: none;
 }
 
+/* 2.13.2. Подсказка в компактной сводке: та же плашка свидетельств, но место у
+   неё своё — под строкой, от левого края строки. Плашка встаёт в строку
+   (Р24), свидетельства приходят по требованию (Р22) и в первичном HTML их
+   нет. Узлы радара — отдельно: подсказка идёт от узла и держится в схеме,
+   иначе она уехала бы за край слота. */
+.style-analysis .style-radar-item { display: block; }
+.style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row) > .witness-popup,
+.style-analysis .style-radar-node > .witness-popup {
+  /* Ширина подсказки — своя: строка сводки узкая, а читать надо связи и
+     обоснования целиком. */
+  width: max-content; max-width: min(20rem, 88vw);
+}
+.style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row):is(:hover, :focus-within) > .witness-popup,
+.style-analysis .style-radar-node:is(:hover, :focus-within) > .witness-popup {
+  display: block;
+}
+/* Место подсказки — под своей строкой: опора у неё та, в которой строка
+   лежит (ряд плашек, список легенды, список чипов, список оспариваний). */
+.style-analysis :is(.style-plate, .style-legend-item, .style-trait-chip, .style-objection-row) > .witness-popup {
+  inset: 100% auto auto 0;
+}
+/* Узел радара: подсказка идёт от узла и держится в схеме — у правой половины
+   по правому краю, у верхней и нижней — по центру. */
+.style-analysis .style-radar-node > .witness-popup { inset: 100% auto auto 0; }
+.style-analysis .style-radar-node[data-anchor="start"] .witness-popup { inset: 100% 0 auto auto; }
+.style-analysis .style-radar-node[data-anchor="middle"] .witness-popup {
+  inset: 100% auto auto 50%; translate: -50% 0;
+}
+
 /* Узкий слот: подписи в узлах не поместились бы рядом со схемой — они уходят
    под диаграмму списком (эталон допускает такой переход на узкой ширине).
    Горизонтального переполнения быть не должно ни на 390 px, ни на узком
@@ -608,8 +645,12 @@ dialog.widget-dialog::backdrop {
   .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-link {
     display: inline;
   }
+  /* Признаки узла идут строкой: разделитель — между самими признаками. */
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-item {
+    display: inline;
+  }
   .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
-    .style-radar-link + .style-radar-link::before {
+    .style-radar-item + .style-radar-item::before {
     content: " ·"; color: var(--muted); margin-inline-start: .2rem;
   }
   .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
@@ -666,7 +707,7 @@ dialog.widget-dialog::backdrop {
 @media print {
   dialog.widget-dialog { display: none !important; }
   .style-analysis { max-width: 100%; overflow-wrap: anywhere; break-inside: avoid; }
-  .style-analysis :is(.style-score, .style-objection):is(:hover, :focus-within) > .witness-popup {
+  .style-analysis :is(.style-score, .style-objection, .style-plate, .style-radar-item, .style-radar-node, .style-legend-item, .style-trait-chip, .style-objection-row):is(:hover, :focus-within) > .witness-popup {
     display: none;
   }
   .style-analysis .style-objection {

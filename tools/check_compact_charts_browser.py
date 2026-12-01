@@ -23,12 +23,15 @@
 Запуск: `python tools/check_compact_charts_browser.py`.
 """
 import asyncio
+import http.server
 import json
 import os
 import re
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from playwright.async_api import async_playwright
@@ -56,6 +59,16 @@ EXPECT_SECTORS = 10
 EXPECT_LEGEND = 6
 EXPECT_TRAITS = 9
 EXPECT_LAYERS = 5
+
+# Ответ сервера на запрос подсказки — та же плашка свидетельств, что и в полном
+# виде: связь, обоснование и источник.
+HINT_HTML = (
+    '<small class="witness-popup" role="tooltip">'
+    '<span class="hint-relation"><b>Принадлежность — Модерн</b>'
+    "<span>Здание тяготеет к модернистской пластике</span>"
+    '<span class="hint-evidence"><a href="/entities/source">Источник</a> · 1923 · фасад'
+    "<span>«Цитата из источника»</span></span></span></small>"
+)
 
 
 def root_variables() -> str:
@@ -173,17 +186,24 @@ async def measure(page, width: int) -> dict:
                 const b = n.getBoundingClientRect();
                 // Строки текста подписи: наложение видно между строками, а не
                 // между блоками (блок центральной подписи шире её текста).
-                // Range по содержимому каждого блока даёт именно строки.
+                // Меряем текстовые узлы: Range по содержимому блока даёт ещё и
+                // прямоугольник самого блока, а он шире текста и налезает на
+                // подпись соседа без всякого наложения букв.
                 const lines = [];
                 for (const child of n.children) {
-                    const range = document.createRange();
-                    range.selectNodeContents(child);
-                    for (const rect of range.getClientRects()) {
-                        if (!rect.width && !rect.height) continue;
-                        lines.push([
-                            Math.round(rect.left), Math.round(rect.top),
-                            Math.round(rect.right), Math.round(rect.bottom),
-                        ]);
+                    const walker = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
+                    let text;
+                    while ((text = walker.nextNode())) {
+                        if (!text.textContent.trim()) continue;
+                        const range = document.createRange();
+                        range.selectNodeContents(text);
+                        for (const rect of range.getClientRects()) {
+                            if (!rect.width && !rect.height) continue;
+                            lines.push([
+                                Math.round(rect.left), Math.round(rect.top),
+                                Math.round(rect.right), Math.round(rect.bottom),
+                            ]);
+                        }
                     }
                 }
                 return {
@@ -423,6 +443,116 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
     return problems
 
 
+async def check_compact_hints(page, label: str, requests: list[str]) -> list[str]:
+    """Подсказка сводки: приходит по требованию, встаёт в строку, видна по
+    наведению и по фокусу с клавиатуры.
+
+    Свидетельства отдаёт перехваченный запрос: стенд проверяет механику
+    виджета, а не данные БД.
+    """
+    problems: list[str] = []
+    # Плашка понятия (эпоха или направление): подсказка — её потомок.
+    await page.hover(".style-plate-link")
+    await page.wait_for_timeout(250)
+    plate = await page.evaluate("""() => {
+        const trigger = document.querySelector(".style-plate-link");
+        const tip = trigger?.closest(".style-plate")?.querySelector(":scope > .witness-popup");
+        const box = tip?.getBoundingClientRect();
+        const slot = document.querySelector(".style-summary")?.getBoundingClientRect();
+        return {
+            found: Boolean(tip),
+            visible: tip ? getComputedStyle(tip).display !== "none" : false,
+            id: tip?.id ?? "",
+            described: trigger?.getAttribute("aria-describedby") ?? "",
+            width: box ? Math.round(box.width) : 0,
+            inside: Boolean(box && slot) &&
+                box.left >= slot.left - 1 && box.right <= slot.right + 1,
+        };
+    }""")
+    if not plate["found"]:
+        problems.append(f"{label}: подсказка не встала в плашку понятия")
+    if not plate["visible"]:
+        problems.append(f"{label}: подсказка плашки не показана при наведении")
+    if not plate["id"] or plate["described"] != plate["id"]:
+        problems.append(f"{label}: подсказка не связана с понятием — {plate}")
+    if plate["width"] > 340:
+        problems.append(f"{label}: подсказка шире своей строки — {plate['width']} px")
+    if not plate["inside"]:
+        problems.append(f"{label}: подсказка вышла за край слота — {plate}")
+    # Адрес запроса — понятие и его ось (Р22, Р15).
+    if not requests:
+        problems.append(f"{label}: подсказку не запросили")
+    elif not all(part in requests[-1] for part in ("part=hint", "concept=", "axis=")):
+        problems.append(f"{label}: адрес подсказки не тот — {requests[-1]}")
+    # Узел радара: подсказка — его потомок, рядом с названием понятия.
+    # Курсор уводим: подсказка плашки лежит поверх схемы и перехватывает
+    # наведение, пока её не убрали.
+    await page.mouse.move(4, 4)
+    await page.wait_for_timeout(150)
+    await page.hover(".style-radar-node .style-radar-link")
+    await page.wait_for_timeout(250)
+    node = await page.evaluate("""() => {
+        const trigger = document.querySelector(".style-radar-node .style-radar-link");
+        const tip = trigger?.closest(".style-radar-node, .style-radar-item")
+            ?.querySelector(".witness-popup");
+        const box = tip?.getBoundingClientRect();
+        const slot = document.querySelector(".style-summary")?.getBoundingClientRect();
+        return {
+            found: Boolean(tip),
+            visible: tip ? getComputedStyle(tip).display !== "none" : false,
+            inside: Boolean(box && slot) &&
+                box.left >= slot.left - 1 && box.right <= slot.right + 1,
+        };
+    }""")
+    if not node["found"]:
+        problems.append(f"{label}: подсказка не встала в узел радара")
+    if not node["visible"]:
+        problems.append(f"{label}: подсказка узла не показана при наведении")
+    if not node["inside"]:
+        problems.append(f"{label}: подсказка узла вышла за край слота — {node}")
+    # Фокус с клавиатуры: подсказка появляется и без мыши (Р19).
+    await page.evaluate("""() => {
+        document.querySelector(".style-plate-link")?.focus();
+    }""")
+    await page.wait_for_timeout(250)
+    focus = await page.evaluate("""() => {
+        const trigger = document.querySelector(".style-plate-link");
+        const tip = trigger?.closest(".style-plate")?.querySelector(":scope > .witness-popup");
+        return {
+            focused: document.activeElement === trigger,
+            visible: tip ? getComputedStyle(tip).display !== "none" : false,
+        };
+    }""")
+    if not focus["focused"]:
+        problems.append(f"{label}: ссылка понятия не получила фокус")
+    if not focus["visible"]:
+        problems.append(f"{label}: подсказка не показана по фокусу")
+    return problems
+
+
+def serve_page(page_html: str) -> tuple[socketserver.TCPServer, int]:
+    """Фикстуру отдаём по HTTP, а не файлом.
+
+    Клиент ходит в API `fetch`-ом, а браузер со страницы `file://` такие
+    запросы блокирует: подсказка не дошла бы никогда.
+    """
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 — имя из стандартной библиотеки
+            body = page_html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):  # noqa: D102 — тишина стенда
+            pass
+
+    httpd = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, int(httpd.server_address[1])
+
+
 async def main() -> int:
     widget = render_widget()
     client = bundle_client()
@@ -436,10 +566,25 @@ async def main() -> int:
             page = await browser.new_page(viewport={"width": max(width, 400), "height": 900})
             errors: list[str] = []
             page.on("pageerror", lambda e: errors.append(str(e)))
+            # Подсказки приходят по требованию: запрос отвечает стенд.
+            hint_requests: list[str] = []
+
+            async def hint_handler(route, request):
+                hint_requests.append(request.url)
+                await route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"html": HINT_HTML}, ensure_ascii=False),
+                )
+
+            await page.route("**/api/v1/entities/*/style-analysis*", hint_handler)
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "fixture.html"
                 path.write_text(build_page(widget, client, width), encoding="utf-8")
-                await page.goto(path.as_uri(), wait_until="load")
+                # Ту же фикстуру отдаём по HTTP: клиент ходит в API fetch-ом,
+                # а со страницы file:// браузер такие запросы блокирует.
+                httpd, port = serve_page(path.read_text(encoding="utf-8"))
+                await page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
                 await page.wait_for_selector(".style-summary")
                 await page.wait_for_timeout(300)
                 info = await measure(page, width)
@@ -592,6 +737,9 @@ async def main() -> int:
                     )
                 # Переключатель профиля: раскрывает и свертывает.
                 problems.extend(await check_toggle(page, label))
+                # Подсказка сводки: по требованию, в строке, по наведению и фокусу.
+                # Проверяем, пока радар на экране: узлы радара — одни из триггеров.
+                problems.extend(await check_compact_hints(page, label, hint_requests))
                 # Переключатель вида схемы: радар и обратно кольца.
                 problems.extend(await check_chart_switch(page, label))
                 # Подсветка пары «сектор ↔ легенда»: легенда подсвечивает сектор.

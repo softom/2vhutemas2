@@ -1,5 +1,6 @@
 import {
   styleAnalysis,
+  styleAnalysisConceptHintHtml,
   styleAnalysisHintHtml,
   styleAnalysisPopupHtml,
   styleAttributionWidgetHtml,
@@ -784,4 +785,82 @@ Deno.test("row hint brings the witnesses of that row only, and the full view agr
   if (shown[0] !== body(facade) || shown[1] !== body(roof)) {
     throw Error("плашка и полный вид показывают разное");
   }
+});
+
+Deno.test("compact summary carries a hint address for every concept", () => {
+  const set = {
+    id: "h", code: "style_solutions", title: "Стили", fields: [],
+    links: [
+      {
+        id: 1, other_id: 7, other_type_code: "art_styles", other_title: "Модерн", other_slug: "modern",
+        role: "classification_membership", role_id: "membership", role_title: "Принадлежность",
+        justification: "Обоснование модерна",
+        citations: [{ source_entity_id: 10, source_slug: "src", source_title: "Источник", zone: "" }],
+      },
+      {
+        id: 2, other_id: 7, other_type_code: "art_styles", other_title: "Модерн", other_slug: "modern",
+        role: "classification_negation", role_id: "negation", role_title: "Отрицание",
+        justification: "Обоснование отрицания",
+        citations: [{ source_entity_id: 12, source_slug: "src", source_title: "Источник", zone: "" }],
+      },
+      {
+        id: 3, other_id: 8, other_type_code: "art_epochs", other_title: "Конструктивизм", other_slug: "constructivism",
+        role: "classification_membership", role_id: "membership", role_title: "Принадлежность",
+        citations: [{ source_entity_id: 13, source_slug: "src", source_title: "Источник", zone: "" }],
+      },
+    ],
+  };
+  const html = styleAnalysis({ relation_sets: [set] } as unknown as PublicCard);
+  // Адрес подсказки — понятие и его ось: плашка сводки показывает понятие
+  // сразу, без фазы и части объекта.
+  if (!html.includes('data-style-concept="7" data-style-axis="art_styles"')) {
+    throw Error("нет адреса понятия");
+  }
+  if (!html.includes('data-style-concept="8" data-style-axis="art_epochs"')) {
+    throw Error("нет адреса понятия эпохи");
+  }
+  if (!/data-style-hint-id="compact-hint-style-h-\d+-plate-\d+"/.test(html)) {
+    throw Error("нет адреса подсказки");
+  }
+  // Свидетельств и обоснований в первичном HTML нет — они по требованию (Р22).
+  if (html.includes("witness-popup")) throw Error("свидетельства в первичном HTML");
+  if (html.includes("Обоснование модерна")) throw Error("обоснование в первичном HTML");
+  // Подсказка понятия — все его связи этой оси: роль, обоснование, источник.
+  // Отрицание — среди них, со своей причиной: штриховка без причины немой.
+  const hint = styleAnalysisConceptHintHtml(set as unknown as PublicRelationSet, 7, "art_styles");
+  if (!hint.includes("Принадлежность — Модерн")) throw Error("нет связи");
+  if (!hint.includes("Обоснование модерна")) throw Error("нет обоснования");
+  if (!hint.includes("Источник")) throw Error("нет свидетельства");
+  if (!hint.includes("Отрицание — Модерн")) throw Error("нет связи отрицания");
+  if (!hint.includes("Обоснование отрицания")) throw Error("нет причины отрицания");
+  // Чужая ось и чужое понятие — пустой ответ, а не чужая подсказка.
+  if (styleAnalysisConceptHintHtml(set as unknown as PublicRelationSet, 7, "image") !== "") {
+    throw Error("чужая ось");
+  }
+  if (styleAnalysisConceptHintHtml(set as unknown as PublicRelationSet, 999, "art_styles") !== "") {
+    throw Error("чужое понятие");
+  }
+  // Эпоха — своя ось: подсказка модерна не приходит на адрес эпохи.
+  const epoch = styleAnalysisConceptHintHtml(set as unknown as PublicRelationSet, 8, "art_epochs");
+  if (!epoch.includes("Конструктивизм")) throw Error("нет подсказки эпохи");
+  if (epoch.includes("Модерн")) throw Error("в подсказку эпохи попал модерн");
+});
+
+Deno.test("radar nodes and trait items carry their own hint addresses", () => {
+  const set = diagramSet();
+  const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3451);
+  // Узел метода и признак узла — свои адреса, по своей оси.
+  if (!html.includes('data-style-axis="form_method"')) throw Error("нет адреса метода");
+  if (!html.includes('data-style-axis="morphological_trait"')) throw Error("нет адреса признака");
+  if (!/data-style-hint-id="compact-hint-style-d-\d+-method-\d+"/.test(html)) {
+    throw Error("нет адреса подсказки узла");
+  }
+  // Признак узла стоит в своём блоке: подсказка встаёт рядом с ним, а не
+  // поверх названия слоя (Р24).
+  if (!html.includes('<span class="style-radar-item">')) throw Error("нет блока признака");
+  if (!/data-style-hint-id="compact-hint-style-d-\d+-trait-\d+"/.test(html)) {
+    throw Error("нет адреса подсказки признака");
+  }
+  // Родная подсказка браузера не нужна: своя подсказка показывает связи.
+  if (html.includes('title="Средовой метод"')) throw Error("осталась родная подсказка");
 });

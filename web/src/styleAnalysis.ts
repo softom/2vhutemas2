@@ -23,6 +23,9 @@ function part(html: string, name: string): string {
  * Подсказка строки: адрес строки — связь, фаза и часть объекта (Р15).
  * Подсказка показывает ровно те свидетельства, из которых получена оценка
  * строки, — столько же, сколько показывает полный вид.
+ *
+ * Подсказка плашки сводки — адрес понятия: плашка показывает понятие сразу,
+ * без фазы и части объекта, поэтому и связи у неё — все (сводка, Р22).
  */
 function hintUrl(base: string, trigger: HTMLElement): string {
   const params = new URLSearchParams({
@@ -31,6 +34,11 @@ function hintUrl(base: string, trigger: HTMLElement): string {
     phase: trigger.dataset.stylePhase ?? "",
     zone: trigger.dataset.styleZone ?? "",
   });
+  const concept = trigger.dataset.styleConcept ?? "";
+  if (concept) {
+    params.set("concept", concept);
+    params.set("axis", trigger.dataset.styleAxis ?? "");
+  }
   return `${base}?${params.toString()}`;
 }
 
@@ -129,12 +137,16 @@ function mountInstance(widget: HTMLElement) {
   // Подсветка пары «сектор ↔ легенда» — по наведению, фокусу или касанию.
   mountCharts(widget);
 
-  // Подсказка строки — по требованию (Р22): свидетельства приходят по адресу
-  // строки. Триггер — интерактивный элемент строки (процент поддержки или
-  // плашка отрицания), а сама плашка встаёт в строку: её правила ждут
-  // прямого потомка строки (Р24).
-  widget.querySelectorAll<HTMLElement>("[data-style-hint]").forEach((trigger) => {
-    const holder = trigger.closest<HTMLElement>(".style-score, .style-objection") ?? trigger;
+  // Подсказка — по требованию (Р22): свидетельства приходят по адресу.
+  // Триггер — интерактивный элемент строки (процент поддержки, плашка
+  // отрицания или ссылка на понятие), а сама плашка встаёт в строку: её
+  // правила ждут прямого потомка строки (Р24). Строки сводки — свои: плашка
+  // понятия, узел радара, пункт легенды, чип признака, строка оспаривания.
+  widget.querySelectorAll<HTMLElement>("[data-style-hint], [data-style-concept]").forEach((trigger) => {
+    const holder = trigger.closest<HTMLElement>(
+      ".style-score, .style-objection, .style-plate, .style-radar-item, .style-radar-node, " +
+      ".style-legend-item, .style-trait-chip, .style-objection-row",
+    ) ?? trigger;
     const load = async () => {
       if (trigger.dataset.hintLoaded === "true") return;
       const hintId = trigger.dataset.styleHintId ?? "";

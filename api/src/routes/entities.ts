@@ -16,7 +16,7 @@ import { type AppEnv, decodeCursor, encodeCursor, pageSize } from "../lib/http.t
 import { CATALOG_HIDDEN_ROOTS, resolveTypeCode, ROOT_TO_LEGACY_KIND } from "../lib/entityTypes.ts";
 import { entityAuthors, loadEntityLinks, resolveEntity } from "../lib/publicCard.ts";
 import { loadPublicRelationSets } from "../lib/publicRelationSets.ts";
-import { styleAnalysisHintHtml, styleAnalysisPopupHtml } from "../lib/styleAttributionWidget.ts";
+import { styleAnalysisConceptHintHtml, styleAnalysisHintHtml, styleAnalysisPopupHtml } from "../lib/styleAttributionWidget.ts";
 import { absolute, citation, entityPath } from "../lib/site.ts";
 import { publishOwnerRevision, unpublishOwner } from "../lib/ownedVersions.ts";
 import { sectionLayout } from "../lib/sectionLayouts.ts";
@@ -426,11 +426,20 @@ entities.get("/:id/style-analysis", async (c: Context<AppEnv>) => {
   const sets = await loadPublicRelationSets(id, links, drafts);
   const set = sets.find((item) => item.code === "style_solutions");
   // Запись без набора — режим 0: пустой ответ, а не ошибка.
-  // Подсказка строки приходит по её адресу: связь, фаза и часть объекта (Р15).
+  // Подсказка приходит по своему адресу: строка профиля — связь, фаза и часть
+  // объекта (Р15); плашка сводки — понятие и его ось (сводка показывает
+  // понятие сразу, без фазы и части объекта).
+  const concept = c.req.query("concept");
   const html = !set
     ? ""
     : part === "hint"
-    ? styleAnalysisHintHtml(
+    ? concept
+    ? styleAnalysisConceptHintHtml(
+      set,
+      Number(concept),
+      c.req.query("axis") ?? "",
+    )
+    : styleAnalysisHintHtml(
       set,
       Number(c.req.query("link")),
       c.req.query("phase") ?? "",
