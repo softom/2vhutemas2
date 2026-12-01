@@ -272,6 +272,18 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
       const slugs=new Map(pages.map(row=>[String(row.id),String(row.slug)]));
       const signalUrl=(id:string)=>"/robot/pipeline/signals?uid="+encodeURIComponent(id);
       const points=(v:{words:string[];score?:number})=>Math.min(40,v.words.length*20)+Math.round(60*Math.min(1,Math.max(0,v.score||0)));
+      const findingCache=new Map<string,ReturnType<typeof findingVersion>>();
+      function loadFinding(ref:{uid:string;version:number}){
+        const key=ref.uid+"/"+ref.version;
+        if(!findingCache.has(key))findingCache.set(key,findingVersion(ref.uid,ref.version));
+        return findingCache.get(key)!;
+      }
+      async function origins(id:string){
+        const refs=state.signals[id]?.at(-1)?.inputs||[];
+        const records=await Promise.all(refs.map(loadFinding));
+        const addresses=[...new Set<string>(records.map(f=>f?.data?.url).filter(u=>typeof u==="string" && /^https?:\/\//i.test(u)))];
+        return addresses.map(url=>({url,domain:new URL(url).hostname.replace(/^www\./,"")}));
+      }
       const rows=await Promise.all(stories.map(async k=>{
         const title=state.stories[k].at(-1).data.summary;
         const sections=await Promise.all(state.active[k].map(async (id:string)=>{
@@ -280,8 +292,9 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           const heading='<a href="'+signalUrl(id)+'">'+esc(signal.data.event)+'</a>';
           const intro=(state.active[k].length>1 || title!==signal.data.event?'<h4>Сигнал · '+heading+'</h4>':'')+
             (signal.data.synopsis?'<p>'+esc(signal.data.synopsis)+'</p>':'');
+          const sourceDomains=(await origins(id)).map(s=>s.domain);
           const links=await Promise.all((signal.inputs||[]).map(async (ref:{uid:string;version:number})=>{
-            const f=await findingVersion(ref.uid,ref.version);
+            const f=await loadFinding(ref);
             const address=f?.data?.url;
             const source=typeof address==="string" && /^https?:\/\//i.test(address)?'<a href="'+esc(address)+'">'+esc(f.title)+'</a> · ':"";
             return source+'<a href="/robot/pipeline/findings?uid='+encodeURIComponent(ref.uid)+'&amp;version='+Number(ref.version)+'">Находка, версия '+Number(ref.version)+'</a>';
@@ -292,7 +305,7 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           }
           const attached=intro+(links.length?'<p><strong>Материалы сигнала</strong></p><ul>'+links.map(x=>'<li>'+x+'</li>').join("")+'</ul>':'');
           if(!r || r.version!==signal.version)return attached;
-          const candidates=new Map<string,{title:string;kind:string;href:string;words:string[];score?:number}>();
+          const candidates=new Map<string,{uid:string;title:string;kind:string;href:string;words:string[];score?:number}>();
           for(const method of ["keywords","vector"]){
             const hits=[...r.signals[method].map((v:any)=>({...v,kind:"Сигнал"})),
               ...r.site.filter((v:any)=>v.method===method).map((v:any)=>({...v,kind:"Материал сайта"}))];
@@ -301,20 +314,27 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
               const slug=slugs.get(String(hit.uid));
               const href=hit.kind==="Сигнал"?signalUrl(hit.uid):slug?"/entities/"+encodeURIComponent(slug):"";
               if(!href)continue;
-              const item=candidates.get(key)??{title:hit.title,kind:hit.kind,href,words:[]};
+              const item=candidates.get(key)??{uid:String(hit.uid),title:hit.title,kind:hit.kind,href,words:[]};
               if(method==="keywords")item.words=hit.words||hit.keywords||[];
               else item.score=Number(hit.score);
               candidates.set(key,item);
             }
           }
           if(!candidates.size)return attached;
-          const cards=Array.from(candidates.values()).sort((a,b)=>points(b)-points(a)||a.title.localeCompare(b.title,"ru")).map(v=>
-            '<li style="list-style:none;border:1px solid #d6c9b8;background:#fffdf9;padding:.8rem 1rem;margin:0;overflow-wrap:anywhere">'+
+          const counts=[0,0,0];
+          const cards=await Promise.all(Array.from(candidates.values()).sort((a,b)=>points(b)-points(a)||a.title.localeCompare(b.title,"ru")).map(async v=>{
+            const method=v.words.length?(Number.isFinite(v.score)?2:0):1;
+            counts[method]++;
+            const targets=v.kind==="Сигнал"?await origins(v.uid):[{url:v.href,domain:"2vhutemas.ru"}];
+            const origin=targets.map(t=>'<a href="'+esc(t.url)+'">'+esc(t.domain)+'</a>').join(", ")||"источник не указан";
+            return '<li style="list-style:none;border:1px solid #d6c9b8;background:#fffdf9;padding:.8rem 1rem;margin:0;overflow-wrap:anywhere">'+
             '<small>'+esc(v.kind)+' · Оценка связи '+points(v)+'/100</small><div style="font-weight:700"><a href="'+esc(v.href)+'">'+esc(v.title)+'</a></div>'+
+            '<div>Источник · '+origin+'</div><div>Способ поиска · '+["по ключу","по вектору","по ключу и вектору"][method]+'</div>'+
             (v.words.length?'<div>Ключевые слова · '+v.words.map(esc).join(", ")+'</div>':'')+
-            (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>':'')+'</li>').join("");
-          return attached+'<details style="margin-top:.65rem"><summary>Найденные связи ('+candidates.size+')</summary>'+
-            '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards+'</ul></details>';
+            (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>':'')+'</li>';
+          }));
+          return attached+'<details style="margin-top:.65rem"><summary>Найденные связи ('+candidates.size+')'+(sourceDomains.length?' · '+esc(sourceDomains.join(', ')):'')+'<small style="display:block">'+counts.map((n,i)=>n?['Только ключ','Только вектор','Ключ и вектор'][i]+' · '+n:'').filter(Boolean).join(' / ')+'</small></summary>'+
+            '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards.join('')+'</ul></details>';
         }));
         const single=state.active[k].length===1 && state.signals[state.active[k][0]]?.at(-1)?.data.event===title;
         return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
