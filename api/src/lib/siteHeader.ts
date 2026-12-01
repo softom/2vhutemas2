@@ -19,6 +19,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     "/about": [
       ["/entities/528", "Логотип"], ["/entities/529", "Философия"],
       ["/entities/530", "Манифест"], ["/entities/531", "Обратная связь"],
+      ["/entities/4316", "About 2Vhutemas (EN)"],
     ],
     "/robot": [["/robot/collect", "1. Сбор"], ["/robot/classify", "2. Классификатор"],
       ["/robot/news", "3. Редактор"], ["/robot/recs", "4. Источники"]],
