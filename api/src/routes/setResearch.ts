@@ -1,3 +1,4 @@
+import {dateEvidenceIssue} from "../lib/dateEvidence.ts";
 import {firstStyleSources} from '../lib/styleSourceQuota.ts';
 import {isExcludedResearchRow} from '../lib/researchSourcePolicy.ts';
 import {runStyleRounds} from '../lib/styleRounds.ts';
@@ -37,6 +38,11 @@ setResearch.get('/:id',async c=>{
  union all select r.id,r.base_revision_id,r.summary from app.revisions r join chain c on r.id=c.base_revision_id where c.id::text<>${base} and c.summary='Обновлены материалы исследования')
  select exists(select 1 from chain where id::text=${base}) as safe`: [{safe:false}];
  const data=await researchData(sql,id);
+ for(const result of Object.values(data.state.results||{}) as any[]){
+  if(result.mode==="parameters")for(const p of result.proposals||[]){
+   if(p.type==="date")p.evidence_issue=dateEvidenceIssue(p.parameter,p.value,p.quote||"",p.rationale||"");
+  }
+ }
  const pending=Object.values(data.state.results||{}).flatMap((r:any)=>r.mode==='attributions'?(r.proposals||[]).filter((p:any)=>!p.concept_id):[]);
  if(pending.length){
   const catalog=await sql<any>`select e.id,e.title_ru,e.title_en,e.title_original,t.code axis,

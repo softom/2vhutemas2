@@ -11,7 +11,7 @@ function canonical(value:unknown):string {
  if(value&&typeof value==='object')return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,canonical(v)])));
  return JSON.stringify(value)??'';
 }
-const valueIdentity=(v:IndicatorValue)=>canonical(Object.fromEntries(['text_value','num_value','bool_value','option','place_id','date_start_year','date_start_month','date_start_day','date_end_year','is_approximate','is_ongoing'].map(k=>[k,['is_approximate','is_ongoing'].includes(k)?(v as any)[k]===true:k==='num_value'&&v.num_value!=null?Number(v.num_value):(v as any)[k]??null])));
+const valueIdentity=(v:IndicatorValue)=>canonical(Object.fromEntries(['text_value','num_value','bool_value','option','place_id','date_start_year','date_start_month','date_start_day','date_end_year','is_approximate','is_ongoing'].map(k=>[k,['is_approximate','is_ongoing'].includes(k)?(v as any)[k]===true:k==='num_value'&&v.num_value!=null?Number(v.num_value):k==='date_end_year'&&v.date_end_year===v.date_start_year?null:(v as any)[k]??null])));
 
 /** Same merge powers both preview and acceptance. Never mutates the source group. */
 export function mergeResearchValues(current:IndicatorValue[],incoming:IndicatorValue[],fields:SuggestedParameter[]):IndicatorValue[] {
@@ -38,5 +38,5 @@ export function mergeResearchValues(current:IndicatorValue[],incoming:IndicatorV
 
 export function proposalValue(p:any,sources:Record<string,string>[]):IndicatorValue {
  return {parameter:p.parameter,title:p.title,value_type:p.type,note:(p.rationale||'')+'\n'+(p.source_ids||[]).map((id:string)=>sources.find(s=>s.source_uid===id)?.source_url||id).join('\n'),
- ...(p.type==='table'?{rows:p.value}:p.type==='date'?{date_start_year:p.value.date_start_year,date_end_year:p.value.date_end_year??null,is_approximate:p.value.is_approximate===true}:p.type==='text'?{text_value:p.value}:p.type==='boolean'?{bool_value:p.value}:p.type==='option'?{option:p.option_code}:{num_value:p.value})};
+ ...(p.type==='table'?{rows:p.value}:p.type==='date'?{date_start_year:p.value.date_start_year,date_end_year:p.value.date_end_year===p.value.date_start_year?null:p.value.date_end_year??null,is_approximate:p.value.is_approximate===true}:p.type==='text'?{text_value:p.value}:p.type==='boolean'?{bool_value:p.value}:p.type==='option'?{option:p.option_code}:{num_value:p.value})};
 }
