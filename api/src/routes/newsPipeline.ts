@@ -51,14 +51,29 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     const first=!legacy && keywords(current).length ? versions.find((v:any)=>keywords(v).length) : versions[0];
     return {...current,received:first?.at};
   });
+  const registry=await newsPublisherRegistry(scope.sources);
+  const channelTier=new Map(scope.sources.map(source=>{
+    const {weight}=sourceRating({url:source.url},[],registry);
+    return [source.uid,weight===1?1:weight===0.25?3:2] as const;
+  }));
+  const tier=params.get("tier") || "";
+  const sort=params.get("sort")==="recent" ? "recent" : "interest";
+  const rated=[];
+  for(const signal of byView){
+    const evidence=state.evidence?.[signal.uid];
+    const ref=signal.inputs?.[0];
+    const sourceUid=evidence?.source_uid ?? (ref && (await findingVersion(ref.uid,ref.version))?.data.source_uid);
+    const interest=signal.data.interest ?? evidence?.interest;
+    rated.push({...signal,tier:channelTier.get(sourceUid),interest:Number.isInteger(interest) && interest>=0 && interest<=100 ? interest : null});
+  }
   const terms=[...new Set(byView.flatMap(keywords))].sort((a,b)=>a.localeCompare(b,"ru"));
-  const matching=byView.filter(s=>(!category || s.data.category_uid===category) &&
+  const matching=rated.filter(s=>(!tier || String(s.tier)===tier) && (!category || s.data.category_uid===category) &&
     (!keyword || keywords(s).some(tag=>normalize(tag)===normalize(keyword))));
   const now=Date.now();
   const recent=(s:any,hours:number)=>{const age=now-Date.parse(s.received);return age>=0 && age<=hours*3600000;};
   const period=params.get("hours");
   const signals=matching.filter(s=>period==="1" || period==="24" ? recent(s,Number(period)) : true)
-    .sort((a,b)=>Date.parse(b.received)-Date.parse(a.received)||a.uid.localeCompare(b.uid));
+    .sort((a,b)=>(sort==="interest" ? (b.interest??-1)-(a.interest??-1) : 0)||Date.parse(b.received)-Date.parse(a.received)||a.uid.localeCompare(b.uid));
   const tabs='<nav class="pipeline-menu" aria-label="Способ извлечения"><a href="?view=signals" '+(!legacy?'aria-current="page"':'')+'>Сигналы LLM ('+modelCount+')</a> '+
     '<a href="?view=rules" '+(legacy?'aria-current="page"':'')+'>По правилам ('+(ids.length-modelCount)+')</a></nav>';
   const pages=Math.max(1,Math.ceil(signals.length/25));
@@ -67,24 +82,26 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
   const filters='<form method="get"><input type="hidden" name="view" value="'+(legacy?'rules':'signals')+'"><label>Поступили <select name="hours">'+
     [["","За всё время"],["1","За час"],["24","За сутки"]].map(([value,label])=>'<option value="'+value+'"'+(period===value?' selected':'')+'>'+label+'</option>').join("")+'</select></label> <label>Категория <select name="category"><option value="">Все категории</option>'+
     [...names].map(([id,name])=>'<option value="'+esc(id)+'"'+(id===category?' selected':'')+'>'+esc(name)+'</option>').join("")+
-    '</select></label> <label>Ключевое слово <input list="signal-tags" name="keyword" value="'+esc(keyword)+'"></label>'+
+    '</select></label> <label>Tier источника <select name="tier"><option value="">Все уровни</option>'+
+    [1,2,3].map(n=>'<option value="'+n+'"'+(tier===String(n)?' selected':'')+'>Tier '+n+'</option>').join("")+
+    '</select></label> <label>Сортировка <select name="sort"><option value="interest"'+(sort==="interest"?' selected':'')+'>По важности</option><option value="recent"'+(sort==="recent"?' selected':'')+'>По времени поступления</option></select></label> <label>Ключевое слово <input list="signal-tags" name="keyword" value="'+esc(keyword)+'"></label>'+
     '<datalist id="signal-tags">'+terms.map(t=>'<option value="'+esc(t)+'"></option>').join("")+
     '</datalist> <button type="submit">Применить</button> <a href="?view='+(legacy?"rules":"signals")+'">Сбросить</a></form>';
   const cards=await Promise.all(signals.slice((page-1)*25,page*25).map(async signal=>{
     const ev=state.evidence?.[signal.uid];
     const method=ev?.extraction_method || (ev ? (ev.quote ? "llm" : "rules") : null);
-    const parts=await Promise.all(signal.inputs.map(async (ref:{uid:string;version:number})=>{
+    const parts=await Promise.all((signal.inputs || []).map(async (ref:{uid:string;version:number})=>{
       const f=await findingVersion(ref.uid,ref.version);
       if(!f)return "<p>Версия Находки недоступна.</p>";
       const url="/robot/pipeline/findings?uid="+encodeURIComponent(ref.uid)+"&amp;version="+ref.version;
       return "<p>Источник: "+esc(sources.get(f.data.source_uid)||new URL(f.data.url).hostname)+"</p>"+
         '<p>Находка: <a href="'+url+'">'+esc(f.title)+" · версия "+ref.version+"</a></p>";
     }));
-    const input=signal.inputs[0];
-    const saved=state.selected_interpretations?.[input.uid]?.[String(input.version)];
-    const translation=saved ? '<details><summary>Перевод Находки</summary><h4>'+esc(saved.result.translation_title)+'</h4><p style="white-space:pre-wrap">'+esc(saved.result.translation_text)+'</p></details>' : "";
+    const input=signal.inputs?.[0];
+    const saved=input && state.selected_interpretations?.[input.uid]?.[String(input.version)];
+    const translation=saved?.result?.translation_text ? '<details><summary>Перевод Находки</summary><h4>'+esc(saved.result.translation_title)+'</h4><p style="white-space:pre-wrap">'+esc(saved.result.translation_text)+'</p></details>' : "";
     return '<article id="signal-'+esc(signal.uid)+'"><p>Поступил '+time(signal.received)+" МСК</p>"+(legacy?"<p>Заголовок из Находки</p>":"<p>Что произошло</p>")+"<h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
-      " · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
+      " · "+(signal.tier?"Tier "+signal.tier:"Tier не определён")+" · Важность: "+(signal.interest===null?"без оценки":signal.interest+"/100")+" · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
       (signal.data.synopsis?"<p><strong>"+(saved?.editorial_synopsis?"Редакторский синопсис":"Синопсис")+"</strong> · "+esc(signal.data.synopsis)+"</p>":"")+
       (keywords(signal).length?"<p>Ключевые слова: "+keywords(signal).map(esc).join(", ")+"</p>":"")+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+translation+"</article>";
   }));
@@ -209,8 +226,13 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
     const keys=Object.keys(state.active);
     if(step==="signals")body=await signalCards(state,[...new Set<string>(keys.flatMap(k=>state.active[k]))],params);
     else {
-      const titles=keys.map(k=>state.stories[k].at(-1).data.summary);
-      body='<p>Всего: '+titles.length+'</p><ul>'+titles.map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>';
+      const categories=await sql`select id,short_title from app.news_categories order by short_title`;
+      const selected=params.get("category");
+      const filter='<form method="get"><label>Категория <select name="category"><option value="">Все категории</option>'+
+        categories.map(c=>'<option value="'+esc(c.id)+'"'+(String(c.id)===selected?' selected':'')+'>'+esc(c.short_title)+'</option>').join("")+
+        '</select></label> <button>Применить</button></form>';
+      const titles=keys.filter(k=>!selected || state.active[k].some((id:string)=>state.signals[id]?.at(-1)?.data.category_uid===selected)).map(k=>state.stories[k].at(-1).data.summary);
+      body=filter+'<p>Всего: '+titles.length+'</p><ul>'+titles.map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>';
     }
   }else{
     const list=[];

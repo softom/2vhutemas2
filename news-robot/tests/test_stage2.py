@@ -161,7 +161,7 @@ class Stage2Tests(unittest.TestCase):
                             "event": "Blender представил редактор геометрии",
                             "synopsis": "В Blender появился редактор геометрии.",
                             "keywords": ["моделирование", "геометрия"],
-                            "english": "Blender releases a new geometry editor",
+                            "interest": 74,
                             "event_date": None,
                         }
                     ]
@@ -174,6 +174,7 @@ class Stage2Tests(unittest.TestCase):
             )
             self.assertEqual(r["stories"], 1)
         self.assertEqual(model.calls, 2)
+        self.assertTrue(all(e["interest"] == 74 for e in self.state()["evidence"].values()))
 
     def test_stages_and_publication_followup(self):
         self.put("wowhaus", "https://bureau.test/museum", "Riverside City Museum design proposal")
