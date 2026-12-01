@@ -26,6 +26,7 @@ import { cardWidgetSections, widgetRenderers } from "../lib/cardWidgets.ts";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import {relationSetsHtml} from "../lib/publicRelationSets.ts";
+import { valueLinkHtml } from "../lib/valueLinks.ts";
 import { sql } from "../lib/db.ts";
 import { entities } from "./entities.ts";
 import { siteFooter, siteHeader } from "../lib/siteHeader.ts";
@@ -830,6 +831,16 @@ function valueText(value: CardValue): string {
   return "";
 }
 
+/**
+ * Значение-адрес в карточке ведёт наружу: «Адрес страницы» и прочие
+ * URL-параметры показываются ссылкой (текст — сам адрес, как в «Источниках»).
+ * Схема адреса — в `valueLinks.ts`.
+ */
+function valueLink(value: CardValue): string | null {
+  if (value.value_type !== "text") return null;
+  return valueLinkHtml(value.text_value);
+}
+
 function placeText(place: Record<string, unknown>): string {
   const parts = ["country", "settlement", "street", "house", "unit"]
     .map(key => place[key])
@@ -1117,7 +1128,7 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
           ["Датировки", values.filter(v => v.value_type === "date")],
         ] as [string, CardValue[]][]) {
           if (rows.length) {
-            out.push(`<h2>${title}</h2><dl>${rows.map(v => `<dt>${e(v.title)}</dt><dd>${placeLink(v) ?? e(valueText(v))}</dd>`).join("")}</dl>`);
+            out.push(`<h2>${title}</h2><dl>${rows.map(v => `<dt>${e(v.title)}</dt><dd>${placeLink(v) ?? valueLink(v) ?? e(valueText(v))}</dd>`).join("")}</dl>`);
           }
         }
         // Таблицы (площадная программа) — после величин своей группы.
