@@ -240,6 +240,8 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
             selected = s.get("selected_interpretations", {}).get(finding["uid"], {}).get(str(finding["version"]))
             if selected:
                 interpretation = selected["result"]
+                if selected.get("source_channel") and selected.get("category_uid"):
+                    meta = dict(meta, approved_channel=selected["source_channel"], category_uid=selected["category_uid"])
             rows, reason = extract(finding, meta, interpretation)
             if selected and len(rows) == 1:
                 _, data, evidence = rows[0]
