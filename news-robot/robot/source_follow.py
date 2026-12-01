@@ -197,7 +197,7 @@ def decide(llm, origin, candidates):
         "Compare source signal with listed candidates by URL, title and meaning. "
         "For every ID return relation: supports (same event independently supports core claim), "
         "different (another event), contradicts (explicit incompatibility), or partial (same event but "
-        "specific claim not independently verified). Mere omission is never contradiction. "
+        "specific claim not independently verified). Mere omission is never contradiction. A general results announcement is partial for claims about specific winning projects, nationalities or counts unless those details are explicit. Mere compatibility cannot support a specific claim. "
         'JSON {"matches":[{"id":"...","relation":"...","reason":"short Russian explanation"}]}.',
         dict(origin=origin, candidates=candidates),
     )
