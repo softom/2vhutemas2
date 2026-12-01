@@ -1,20 +1,15 @@
+import { bounded } from "./boundedResponse.ts";
+import { paidSearch } from "./paidSearch.ts";
 import {classificationCatalog} from './classification.ts';
 import { isOwnResearchSource } from './researchSourcePolicy.ts';
 import { config } from './config.ts';
 import { sql } from './db.ts';
 import { ApiError } from './errors.ts';
 import { recordAiRequest, type Caller } from './aiJournal.ts';
-import { parseResearch, researchUrl, yandexDocuments, type ResearchSource } from './intakeResearchSchema.ts';
+import { parseResearch, researchUrl, type ResearchSource } from './intakeResearchSchema.ts';
 
 // All fetch destinations are fixed provider hosts. Returned source URLs are evidence
 // links only: never fetch arbitrary user/model URLs from the server network.
-async function bounded(response:Response,max=2000000):Promise<string>{
- if(!response.ok)throw new Error('HTTP '+response.status);
- const reader=response.body?.getReader();if(!reader)throw new Error('Пустой ответ');
- let size=0;const parts:Uint8Array[]=[];
- try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>max)throw new Error('Ответ слишком большой');parts.push(value);}}finally{await reader.cancel();}
- const data=new Uint8Array(size);let offset=0;for(const p of parts){data.set(p,offset);offset+=p.length;}return new TextDecoder().decode(data);
-}
 const plain=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&(?:nbsp|lt|gt);/g,' ').replace(/\s+/g,' ').trim();
 const source=(url:string,title:string,excerpt:string,provider:string,evidence:'snippet'|'provided'='snippet'):ResearchSource=>({id:crypto.randomUUID(),url:researchUrl(url),title:plain(title).slice(0,500),excerpt:plain(excerpt).slice(0,5000),provider,evidence});
 export async function researchCatalog(){return await classificationCatalog(sql,false,true);}
@@ -42,12 +37,8 @@ export async function collectResearch(d:any,caller:Caller,topic='архитек�
  }));
  const key=Deno.env.get('YANDEX_API_KEY'),folder=Deno.env.get('YANDEX_FOLDER_ID');
  if(key&&folder)tasks.push(provider('Yandex',async()=>{
-  const started=Date.now();try{
-   const data=JSON.parse(await bounded(await fetch('https://searchapi.api.cloud.yandex.net/v2/web/search',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Api-Key '+key},body:JSON.stringify({query:{searchType:options?.searchType||'SEARCH_TYPE_RU',queryText:query},folderId:folder,responseFormat:'FORMAT_XML',groupSpec:{groupMode:'GROUP_MODE_DEEP',groupsOnPage:25,docsInGroup:1},maxPassages:3}),signal:AbortSignal.timeout(15000)})));
-   const xml=new TextDecoder().decode(Uint8Array.from(atob(data.rawData||''),c=>c.charCodeAt(0)));
-   const out=yandexDocuments(xml).map(d=>source(d.url,d.title,d.excerpt,'Yandex'));
-   recordAiRequest({caller,purpose:'search_answer',model:'yandex/search-api-v2',status:'ok',durationMs:Date.now()-started,output:'[intake research] '+out.length+' results'});return out;
-  }catch(e){recordAiRequest({caller,purpose:'search_answer',model:'yandex/search-api-v2',status:'error',durationMs:Date.now()-started,error:'Поиск не выполнен'});throw e;}
+  const result=await paidSearch({purpose:"style",uid:String(caller.materialUid||d.id||caller.requestId),query,searchType:options?.searchType});
+  return result.documents.map(d=>source(d.url,d.title,d.excerpt,"Yandex"));
  }));else warnings.push('Yandex не настроен; использованы доступные источники');
  await Promise.all(tasks);
  const excluded=sources.filter(s=>isOwnResearchSource(s.url)).length;

@@ -269,13 +269,16 @@ def build(root, entry, actor, version, folder, fetcher):
     if (
         not ledger.exists()
         and 0 < tariff <= budget - sonar_charge.get("kopecks", 0)
-        and all(os.getenv(k) for k in ("YANDEX_API_KEY", "YANDEX_FOLDER_ID"))
+        and (os.getenv("NEWS_ROBOT_TOKEN") or os.getenv("VHUTEMAS_TOKEN"))
     ):
         # A timeout after dispatch can be billable. Keep the reservation across retries.
         save(ledger, {"kopecks": tariff, "status": "unconfirmed"})
         try:
-            found = providers.yandex(title)
-            save(ledger, {"kopecks": tariff, "status": "received", "urls": found})
+            found, estimated = providers.yandex(title, event["uid"], budget - sonar_charge.get("kopecks", 0), tariff)
+            save(ledger, {"kopecks": estimated, "status": "received", "urls": found})
+        except providers.SearchBlocked as e:
+            ledger.unlink(missing_ok=True)
+            gaps.append(str(e))
         except (httpx.HTTPError, ValueError, SyntaxError) as e:
             gaps.append("Яндекс не вернул выдачу: " + type(e).__name__)
     charge = read(ledger) if ledger.exists() else {}

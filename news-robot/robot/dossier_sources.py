@@ -1,6 +1,5 @@
 """Источники шага 5. Платный поиск вызывается только после резервирования бюджета."""
 
-import base64
 import io
 import ipaddress
 import json
@@ -9,7 +8,6 @@ import re
 import socket
 from decimal import Decimal, ROUND_CEILING
 from urllib.parse import quote
-from xml.etree import ElementTree
 
 import httpx
 from bs4 import BeautifulSoup
@@ -82,25 +80,27 @@ def primary_page(url, fetcher):
     return fragment(url, "Первоисточник · доступный фрагмент страницы", excerpt, "primary", "abstract_only")
 
 
-def yandex(query):
-    body = {
-        "query": {"searchType": "SEARCH_TYPE_RU", "queryText": query[:400]},
-        "folderId": os.environ["YANDEX_FOLDER_ID"],
-        "responseFormat": "FORMAT_XML",
-        "groupSpec": {"groupMode": "GROUP_MODE_DEEP", "groupsOnPage": 5, "docsInGroup": 1},
-        "maxPassages": 2,
-    }
+class SearchBlocked(ValueError):
+    pass
+
+
+def yandex(query, uid, budget_kopecks, tariff_kopecks, purpose="dossier"):
+    """Return candidate URLs and the estimated cost of this dispatch in kopecks."""
+    api = os.getenv("NEWS_API_BASE", "http://api:8000/api/v1").rstrip("/")
+    token = os.getenv("NEWS_ROBOT_TOKEN") or os.environ["VHUTEMAS_TOKEN"]
     response = httpx.post(
-        "https://searchapi.api.cloud.yandex.net/v2/web/search",
-        json=body,
-        headers={"Authorization": "Api-Key " + os.environ["YANDEX_API_KEY"]},
-        timeout=25,
+        api + "/news-robot/yandex-search",
+        json=dict(query=query[:400], uid=str(uid), purpose=purpose,
+                  budget_kopecks=budget_kopecks, tariff_kopecks=tariff_kopecks),
+        headers={"Authorization": "Bearer " + token},
+        timeout=40,
     )
+    if response.status_code == 429 and response.json().get("sent") is False:
+        raise SearchBlocked("Остановка до отправки")
     response.raise_for_status()
-    root = ElementTree.fromstring(base64.b64decode(response.json()["rawData"]))
-    if root.find(".//error") is not None:
-        raise ValueError("Яндекс вернул ошибку поиска")
-    return [d.findtext("url") for d in root.iter("doc") if d.findtext("url")]
+    data = response.json()
+    from html import unescape
+    return [unescape(d["url"]) for d in data["documents"]], 0 if data["cached"] else tariff_kopecks
 
 
 def external(root, story, urls):

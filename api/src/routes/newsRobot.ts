@@ -7,6 +7,7 @@
  * кандидату в источники или предложенный адрес ложится строкой в
  * inbox.jsonl, и робот применяет её при следующем запуске.
  */
+import { paidSearch, searchReport, SearchBlocked } from "../lib/paidSearch.ts";
 import { Hono } from "hono";
 import { ApiError } from "../lib/errors.ts";
 import { require as requirePermission } from "../lib/auth.ts";
@@ -1100,4 +1101,24 @@ newsRobot.get("/intake-seed/:key", async c => {
  for(const candidate of candidates) for(const src of candidate.sources||[]){if(urls.has(src.url))continue;urls.add(src.url);sources.push({id:crypto.randomUUID(),url:src.url,title:src.title||src.source||"Источник",publisher:src.source||"",description:"Описание ещё не получено. Требуется проверка источника.",author:"",published_at:src.date||null,media:[]});}
  if(!sources.length)throw new ApiError("not_found","Материалы истории не найдены в промежуточной базе");
  return c.json({id:intakeId,title:candidates[0]?.title_ru||sources[0].title,description:"Материалы из новостей. Авторство, типологию и связи необходимо проверить по источникам.",status:"proposed",reason:"",target_entity_id:null,version:0,sources});
+});
+
+newsRobot.post("/yandex-search", async c => {
+  requirePermission(c.get("principal"), "edit");
+  const input = await c.req.json();
+  if (!["dossier","signal"].includes(input.purpose)) throw new ApiError("validation_failed","Неизвестная цель");
+  try {
+    const result = await paidSearch({purpose:input.purpose,uid:input.uid,query:input.query,
+      budget:input.budget_kopecks,tariff:input.tariff_kopecks});
+    return c.json(result);
+  } catch (e) {
+    if (e instanceof SearchBlocked) return c.json({sent:false,error:e.message},429);
+    throw e;
+  }
+});
+newsRobot.get("/yandex-search/report", async c => {
+  requirePermission(c.get("principal"), "edit");
+  const from=c.req.query("from")||"", to=c.req.query("to")||"";
+  if (!(Date.parse(from)<Date.parse(to))) throw new ApiError("validation_failed","Проверьте границы периода");
+  return c.json({items:await searchReport(new Date(from).toISOString(), new Date(to).toISOString())});
 });

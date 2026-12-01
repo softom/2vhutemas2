@@ -92,7 +92,7 @@ class DossierTests(unittest.TestCase):
                 patch.dict(
                     os.environ,
                     {
-                        "YANDEX_API_KEY": "fixture",
+                        "NEWS_ROBOT_TOKEN": "fixture",
                         "YANDEX_FOLDER_ID": "fixture",
                         "NEWS_YANDEX_QUERY_KOPECKS": "9",
                     },
@@ -108,17 +108,14 @@ class DossierTests(unittest.TestCase):
 
     def test_yandex_xml_is_verified_before_use(self):
         response = Mock()
-        response.json.return_value = {
-            "rawData": base64.b64encode(
-                b"<response><doc><url>https://press.test/a</url></doc></response>"
-            ).decode()
-        }
+        response.json.return_value = {"documents":[{"url":"https://press.test/a"}],"cached":False}
         with (
-            patch.dict(os.environ, {"YANDEX_API_KEY": "fixture", "YANDEX_FOLDER_ID": "fixture"}),
+            patch.dict(os.environ, {"NEWS_ROBOT_TOKEN": "fixture", "YANDEX_FOLDER_ID": "fixture"}),
             patch.object(httpx, "post", return_value=response) as post,
         ):
-            urls = sources.yandex("Museum Riverside")
-        self.assertEqual(post.call_args.kwargs["json"]["query"]["searchType"], "SEARCH_TYPE_RU")
+            urls, estimated = sources.yandex("Museum Riverside", str(uuid4()), 10, 5)
+            self.assertEqual(estimated, 5)
+        self.assertEqual(post.call_args.kwargs["json"]["purpose"], "dossier")
         fetcher = Mock()
         fetcher.get.return_value.content = b'<html><title>Museum Riverside</title><meta name="description" content="Museum Riverside opened today"><body>Museum Riverside</body></html>'
         self.assertEqual(

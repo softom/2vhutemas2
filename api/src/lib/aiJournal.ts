@@ -11,6 +11,7 @@ import { type AppEnv, log } from "./http.ts";
 
 /** Кто вызвал: участник, гость под суточным псевдонимом или сам сервис. */
 export interface Caller {
+  materialUid?: string;
   contributorId: string | null;
   visitorKey: string | null;
   requestId: string;

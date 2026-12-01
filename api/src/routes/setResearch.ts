@@ -94,6 +94,7 @@ setResearch.post('/:id/clear',async c=>{
 });
 setResearch.post('/:id/:action',async c=>{
  const actor=permit(c.get('principal'),'edit'),caller=await callerOf(c),id=entityId(c.req.param('id')),action=c.req.param('action');
+ caller.materialUid=String(id);
  if(!['collect','analyze','resume'].includes(action))throw new ApiError('not_found','Действие не найдено');
  const input=await c.req.json(),set=await researchSet(String(input.set_id),input.task_id);
  if(set.code==='style_solutions')set.researchAuthors=await researchAuthors(id);
