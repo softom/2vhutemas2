@@ -103,7 +103,14 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
       const f=await findingVersion(ref.uid,ref.version);
       if(!f)return "<p>Версия Находки недоступна.</p>";
       const url="/robot/pipeline/findings?uid="+encodeURIComponent(ref.uid)+"&amp;version="+ref.version;
-      return "<p>Источник: "+esc(sources.get(f.data.source_uid)||new URL(f.data.url).hostname)+"</p>"+
+      const publication=new URL(f.data.url);
+      const publisher=sources.get(f.data.source_uid);
+      const origin=publisher && publisher!==publication.hostname ? publisher+" ("+publication.hostname+")" : publication.hostname;
+      const edge=state.source_edges?.[signal.uid];
+      const checked=edge?.finding?.uid===ref.uid && edge.finding.version===ref.version && edge.status==="read" && edge.url;
+      const attribution=checked ? "<p>Проверена публикация на "+esc(new URL(edge.url).hostname)+". "+
+        (Object.keys(edge.matches||{}).length ? "Результат сопоставления сохранён." : "Отдельного сигнала по этой проверке нет.")+"</p>" : "";
+      return "<p>Источник сигнала: "+esc(origin)+"</p>"+attribution+
         '<p>Находка: <a href="'+url+'">'+esc(f.title)+" · версия "+ref.version+"</a></p>";
     }));
     const input=signal.inputs?.[0];
