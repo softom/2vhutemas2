@@ -54,8 +54,10 @@ def main():
     limit = int(os.environ.get("NEWS_SIGNAL_CALLS_PER_RUN", "0"))
     print(consolidate.run(state / "stage2", state / "findings", state, published, actor,
                           llm=model if model.live else None, require_llm=True, max_signal_calls=limit))
+    from robot import signal_relations
     for record in dossier.run(root, actor):
         print("Досье", record, flush=True)
+    signal_relations.refresh(root)
 
 
 if __name__ == "__main__":

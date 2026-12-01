@@ -43,7 +43,10 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     const ev=state.evidence?.[id];
     return ev?.extraction_method || (ev?.quote ? "llm" : "rules");
   };
-  const keywords=(signal:any):string[]=>signal.data.keywords||[];
+  const keywords=(signal:any):string[]=>{
+    const row=state.relations?.[signal.uid];
+    return row?.version===signal.version ? row.keywords : signal.data.keywords||[];
+  };
   const legacy=params.get("view")==="rules";
   const modelCount=ids.filter(id=>methodOf(id)==="llm").length;
   const byView=ids.filter(id=>(methodOf(id)==="llm")!==legacy).map(id=>{
@@ -250,6 +253,8 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
   else if(step==="signals"||step==="stories"){
     const path=base+"/state/stage2/stage2.json";
     const state=await read(path);
+    try { state.relations=await read(base+"/state/stage2/signal-relations.json"); }
+    catch(e){if(!(e instanceof Deno.errors.NotFound))throw e;}
     const keys=Object.keys(state.active);
     if(step==="signals")body=await signalCards(state,[...new Set<string>(keys.flatMap(k=>state.active[k]))],params);
     else {
@@ -258,8 +263,23 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
       const filter='<form method="get"><label>Категория <select name="category"><option value="">Все категории</option>'+
         categories.map(c=>'<option value="'+esc(c.id)+'"'+(String(c.id)===selected?' selected':'')+'>'+esc(c.short_title)+'</option>').join("")+
         '</select></label> <button>Применить</button></form>';
-      const titles=keys.filter(k=>!selected || state.active[k].some((id:string)=>state.signals[id]?.at(-1)?.data.category_uid===selected)).map(k=>state.stories[k].at(-1).data.summary);
-      body=filter+'<p>Всего: '+titles.length+'</p><ul>'+titles.map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>';
+      const stories=keys.filter(k=>!selected || state.active[k].some((id:string)=>state.signals[id]?.at(-1)?.data.category_uid===selected));
+      const rows=stories.map(k=>{
+        const details=state.active[k].map((id:string)=>{
+          const r=state.relations?.[id], signal=state.signals[id]?.at(-1);
+          if(!r || r.version!==signal?.version)return "";
+          const groups=["keywords","vector"].map(method=>{
+            const hits=[...r.signals[method].map((v:any)=>({...v,kind:"Сигнал"})),
+              ...r.site.filter((v:any)=>v.method===method).map((v:any)=>({...v,kind:"Материал сайта"}))];
+            if(!hits.length)return "";
+            return "<h4>"+(method==="keywords"?"По ключевым словам":"По векторной близости")+"</h4><ul>"+
+              hits.map(v=>"<li>"+v.kind+" · "+esc(v.title)+" · "+esc(method==="keywords"?(v.words||v.keywords).join(", "):Number(v.score).toFixed(2))+"</li>").join("")+"</ul>";
+          }).join("");
+          return groups?"<details><summary>Связи сигнала · "+esc(signal.data.event)+"</summary>"+groups+"</details>":"";
+        }).join("");
+        return "<li>"+esc(state.stories[k].at(-1).data.summary)+details+"</li>";
+      });
+      body=filter+"<p>Всего: "+stories.length+"</p><ul>"+rows.join("")+"</ul>";
     }
   }else{
     const list=[];

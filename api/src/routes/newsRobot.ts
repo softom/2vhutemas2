@@ -19,6 +19,8 @@ import { loadIntake } from "./entityIntake.ts";
 import { selection } from "./newsSelection.ts";
 import { editor, recoverEditorQueue } from "./newsEditor.ts";
 export const newsRobot = new Hono<AppEnv>();
+import { signalRelations } from "./signalRelations.ts";
+newsRobot.route("/signal-relations", signalRelations);
 newsRobot.route("/selection", selection);
 newsRobot.route("/editor", editor);
 

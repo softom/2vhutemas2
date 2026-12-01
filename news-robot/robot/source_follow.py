@@ -41,7 +41,7 @@ def assess(f, meta, existing, llm):
     links = d["urls"][:80]
     prompt = """Evaluate the supplied publication in Russian. For each existing signal return its exact id and
 interest (integer 0..100: editorial importance of the event, independent of tier). If there are no existing events,
-return any actual news events only, with id null, event (Russian title), keywords (2..6), synopsis, quote (exact
+return any actual news events only, with id null, event (Russian title), keywords (2..6, include the main companies and exact project names), synopsis, quote (exact
 contiguous passage from title or text). For each event, if based on another identifiable publisher, organizer,
 studio, researcher or official release, give source (name), source_quote (verbatim evidence from text or title),
 domain (likely official hostname, no path), query (source name and specific event for search), link (one of the
