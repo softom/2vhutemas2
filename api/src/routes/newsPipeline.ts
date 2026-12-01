@@ -79,14 +79,23 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
   const pages=Math.max(1,Math.ceil(signals.length/25));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(params.get("page"))||1)));
   const pageUrl=(n:number)=>{const q=new URLSearchParams(params);q.set("page",String(n));return "?"+esc(q.toString());};
-  const filters='<form method="get"><input type="hidden" name="view" value="'+(legacy?'rules':'signals')+'"><label>Поступили <select name="hours">'+
-    [["","За всё время"],["1","За час"],["24","За сутки"]].map(([value,label])=>'<option value="'+value+'"'+(period===value?' selected':'')+'>'+label+'</option>').join("")+'</select></label> <label>Категория <select name="category"><option value="">Все категории</option>'+
-    [...names].map(([id,name])=>'<option value="'+esc(id)+'"'+(id===category?' selected':'')+'>'+esc(name)+'</option>').join("")+
-    '</select></label> <label>Tier источника <select name="tier"><option value="">Все уровни</option>'+
-    [1,2,3].map(n=>'<option value="'+n+'"'+(tier===String(n)?' selected':'')+'>Tier '+n+'</option>').join("")+
-    '</select></label> <label>Сортировка <select name="sort"><option value="interest"'+(sort==="interest"?' selected':'')+'>По важности</option><option value="recent"'+(sort==="recent"?' selected':'')+'>По времени поступления</option></select></label> <label>Ключевое слово <input list="signal-tags" name="keyword" value="'+esc(keyword)+'"></label>'+
-    '<datalist id="signal-tags">'+terms.map(t=>'<option value="'+esc(t)+'"></option>').join("")+
-    '</datalist> <button type="submit">Применить</button> <a href="?view='+(legacy?"rules":"signals")+'">Сбросить</a></form>';
+  function choices(label:string,key:string,options:string[][],selected:string){
+    const links=options.map(([value,title])=>{
+      const query=new URLSearchParams(params);
+      query.delete("page");
+      if(value)query.set(key,value);else query.delete(key);
+      const active=value===selected?' aria-current="page"':"";
+      return '<a href="?'+esc(query.toString() || "view=signals")+'"'+active+'>'+esc(title)+'</a>';
+    });
+    return '<nav class="pipeline-menu" aria-label="'+esc(label)+'"><strong>'+esc(label)+'</strong> '+links.join(" ")+'</nav>';
+  }
+  const filters=choices("Поступили","hours",[["","За всё время"],["1","За час"],["24","За сутки"]],period || "")+
+    choices("Категория","category",[["","Все категории"],...names.entries()].map(pair=>[...pair]),category)+
+    choices("Tier источника","tier",[["","Все уровни"],["1","Tier 1"],["2","Tier 2"],["3","Tier 3"]],tier)+
+    choices("Сортировка","sort",[["interest","По важности"],["recent","По времени поступления"]],sort)+
+    (!legacy && terms.length ? '<details'+(keyword?' open':'')+'><summary>Ключевое слово'+(keyword?' · '+esc(keyword):'')+'</summary>'+
+      choices("Ключевые слова","keyword",[["","Все слова"],...terms.map(t=>[t,t])],keyword)+'</details>':"")+
+    '<a href="?view='+(legacy?"rules":"signals")+'">Сбросить</a>';
   const cards=await Promise.all(signals.slice((page-1)*25,page*25).map(async signal=>{
     const ev=state.evidence?.[signal.uid];
     const method=ev?.extraction_method || (ev ? (ev.quote ? "llm" : "rules") : null);
