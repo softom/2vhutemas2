@@ -609,8 +609,8 @@ dialog.widget-dialog::backdrop {
 .style-analysis .style-radar-node > .witness-popup {
   width: max-content; max-width: min(24rem, 88vw);
 }
-.style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row):is(:hover, :focus-within) > .witness-popup,
-.style-analysis .style-radar-node:is(:hover, :focus-within) > .witness-popup {
+.style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row):is(:hover, :focus-within, .is-hinted) > .witness-popup,
+.style-analysis .style-radar-node:is(:hover, :focus-within, .is-hinted) > .witness-popup {
   display: block;
 }
 .style-analysis :is(.style-plate, .style-radar-item, .style-legend-item, .style-trait-chip, .style-objection-row) > .witness-popup,

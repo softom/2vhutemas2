@@ -541,6 +541,51 @@ async def check_compact_hints(page, label: str, requests: list[str]) -> list[str
         problems.append(f"{label}: ссылка понятия не получила фокус")
     if not focus["visible"]:
         problems.append(f"{label}: подсказка не показана по фокусу")
+    # Мостик: указатель идёт от понятия к источнику в подсказке — по дороге он
+    # пересекает зазор между ними, и подсказка не должна погаснуть. Без мостика
+    # указатель попадал в щель, подсказка гасла и до источника было не дотянуться.
+    # Проверяем оба вида: у узла подпись — низ его блока, и щель под ней ничем
+    # не прикрыта, у плашки блок выше подписи.
+    # Фокус снять: подсказка по фокусу держится, пока фокус на ссылке, и она
+    # закрыла бы узел от наведения.
+    await page.evaluate("() => document.activeElement?.blur()")
+    for holder_sel, trigger_sel, kind in (
+        (".style-plate", ".style-plate-link", "плашка"),
+        (".style-radar-node", ".style-radar-node .style-radar-link", "узел"),
+    ):
+        await page.mouse.move(4, 4)
+        await page.wait_for_timeout(150)
+        await page.hover(trigger_sel)
+        await page.wait_for_timeout(250)
+        target = await page.evaluate("""([holder, trigger]) => {
+            const tip = document.querySelector(trigger)
+                ?.closest(holder)?.querySelector(":scope > .witness-popup");
+            const link = tip?.querySelector("a");
+            const box = link?.getBoundingClientRect();
+            return box ? {x: box.left + box.width / 2, y: box.top + box.height / 2} : null;
+        }""", [holder_sel, trigger_sel])
+        if not target:
+            problems.append(f"{label} ({kind}): в подсказке нет ссылки-источника")
+            continue
+        await page.mouse.move(target["x"], target["y"], steps=30)
+        await page.wait_for_timeout(150)
+        reach = await page.evaluate("""([holder, trigger]) => {
+            const tip = document.querySelector(trigger)
+                ?.closest(holder)?.querySelector(":scope > .witness-popup");
+            const visible = tip ? getComputedStyle(tip).display !== "none" : false;
+            const link = tip?.querySelector("a");
+            const box = link?.getBoundingClientRect();
+            const under = box ?
+                document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) : null;
+            return {
+                visible,
+                inside: Boolean(under && tip && tip.contains(under)),
+            };
+        }""", [holder_sel, trigger_sel])
+        if not reach["visible"]:
+            problems.append(f"{label} ({kind}): подсказка погасла, пока указатель шёл к источнику")
+        if not reach["inside"]:
+            problems.append(f"{label} ({kind}): до источника мышью не дотянуться — {reach}")
     return problems
 
 

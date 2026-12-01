@@ -184,6 +184,32 @@ function mountInstance(widget: HTMLElement) {
       ".style-legend-item, .style-trait-chip, .style-objection-row",
     ) ?? trigger;
     let tip: HTMLElement | null = null;
+    // Видимость ведёт клиент: класс на опоре держит плашку, пока указатель
+    // идёт к её содержимому. Правило «:hover» для этого мало: между
+    // понятием и плашкой есть зазор, и в этот момент наведение терялось —
+    // подсказка гасла, и до источника мышью было не дотянуться (решение
+    // пользователя 01.12.2026).
+    let hideTimer: number | undefined;
+    const show = () => {
+      if (hideTimer !== undefined) {
+        window.clearTimeout(hideTimer);
+        hideTimer = undefined;
+      }
+      holder.classList.add("is-hinted");
+    };
+    const hideSoon = () => {
+      if (hideTimer !== undefined) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        hideTimer = undefined;
+        holder.classList.remove("is-hinted");
+      }, 900);
+    };
+    const hideOnFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget as Node | null;
+      // Фокус ушёл в саму подсказку — плашке ещё рано исчезать.
+      if (next && holder.contains(next)) return;
+      hideSoon();
+    };
     const load = async () => {
       if (trigger.dataset.hintLoaded === "true") {
         // Плашка уже приехала — место пересчитываем: раскладка могла поменяться.
@@ -202,15 +228,22 @@ function mountInstance(widget: HTMLElement) {
       tip.id = hintId;
       holder.append(tip);
       placeTip(tip, trigger, holder);
+      tip.addEventListener("mouseenter", show);
+      tip.addEventListener("mouseleave", hideSoon);
+      tip.addEventListener("focusout", hideOnFocusOut);
       trigger.setAttribute("aria-describedby", hintId);
       trigger.dataset.hintLoaded = "true";
     };
     const ask = () => {
+      show();
       load().catch(() => {});
     };
     trigger.addEventListener("mouseenter", ask);
+    trigger.addEventListener("mouseleave", hideSoon);
     trigger.addEventListener("focus", ask);
+    trigger.addEventListener("focusout", hideOnFocusOut);
     trigger.addEventListener("touchstart", ask, { passive: true });
+    trigger.addEventListener("touchend", hideSoon);
   });
 }
 
