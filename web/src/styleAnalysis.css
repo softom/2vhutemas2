@@ -393,7 +393,10 @@ dialog.widget-dialog::backdrop {
 .style-analysis .witness-popup {
   position: absolute; z-index: 5; display: none; box-sizing: border-box;
   width: min(100%, 34rem); max-height: min(50vh, 24rem);
-  overflow: auto; overscroll-behavior: contain;
+  /* Прокрутка не перехватывается: колесо над плашкой прокручивает страницу (или
+     диалог полного вида), а если сама плашка длинная — сначала её, и у края
+     прокрутка уходит дальше (решение пользователя 01.12.2026). */
+  overflow: auto;
   padding: .8rem .9rem; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface); color: var(--text);
   box-shadow: 0 .5rem 1.4rem color-mix(in srgb, var(--text) 16%, transparent);

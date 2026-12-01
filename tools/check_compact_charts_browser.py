@@ -443,6 +443,54 @@ async def check_without_client(browser, widget: str, label: str) -> list[str]:
     return problems
 
 
+async def check_hint_scroll(page, label: str) -> list[str]:
+    """Прокрутка не перехватывается подсказкой.
+
+    Колесо над плашкой должно прокручивать страницу: пока курсор над
+    подсказкой, читатель не мог уйти вниз — прокрутка уходила в саму
+    плашку и там замирала (решение пользователя 01.12.2026).
+    """
+    problems: list[str] = []
+    # Страница должна быть длиннее окна: иначе прокручивать нечего.
+    await page.evaluate("() => { document.body.style.paddingBottom = '2000px'; window.scrollTo(0, 0); }")
+    await page.wait_for_timeout(120)
+    await page.mouse.move(4, 4)
+    await page.wait_for_timeout(120)
+    await page.hover(".style-plate-link")
+    await page.wait_for_timeout(400)
+    box = await page.evaluate("""() => {
+        const tip = document.querySelector(".style-plate-link")
+            ?.closest(".style-plate")?.querySelector(":scope > .witness-popup");
+        const r = tip?.getBoundingClientRect();
+        return r ? {x: r.left + r.width / 2, y: r.top + r.height / 2} : null;
+    }""")
+    if not box:
+        problems.append(f"{label}: подсказка не найдена для проверки прокрутки")
+        await page.evaluate("() => { document.body.style.paddingBottom = ''; window.scrollTo(0, 0); }")
+        return problems
+    # Указатель — внутри плашки: колесо должно уйти странице.
+    await page.mouse.move(box["x"], box["y"], steps=10)
+    await page.wait_for_timeout(200)
+    over_tip = await page.evaluate("""() => {
+        const tip = document.querySelector(".style-plate-link")
+            ?.closest(".style-plate")?.querySelector(":scope > .witness-popup");
+        if (!tip) return false;
+        const r = tip.getBoundingClientRect();
+        const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(under && tip.contains(under));
+    }""")
+    if not over_tip:
+        problems.append(f"{label}: указатель не попал в подсказку — прокрутку нечем проверять")
+    before = await page.evaluate("() => window.scrollY")
+    await page.mouse.wheel(0, 400)
+    await page.wait_for_timeout(300)
+    after = await page.evaluate("() => window.scrollY")
+    if after <= before:
+        problems.append(f"{label}: подсказка перехватила прокрутку — было {before}, стало {after}")
+    await page.evaluate("() => { document.body.style.paddingBottom = ''; window.scrollTo(0, 0); }")
+    return problems
+
+
 async def check_compact_hints(page, label: str, requests: list[str]) -> list[str]:
     """Подсказка сводки: приходит по требованию, встаёт в строку, видна по
     наведению и по фокусу с клавиатуры.
@@ -799,6 +847,8 @@ async def main() -> int:
                 # Подсказка сводки: по требованию, в строке, по наведению и фокусу.
                 # Проверяем, пока радар на экране: узлы радара — одни из триггеров.
                 problems.extend(await check_compact_hints(page, label, hint_requests))
+                # Прокрутка под подсказкой: колесо должно уходить странице.
+                problems.extend(await check_hint_scroll(page, label))
                 # Переключатель вида схемы: радар и обратно кольца.
                 problems.extend(await check_chart_switch(page, label))
                 # Подсветка пары «сектор ↔ легенда»: легенда подсвечивает сектор.
