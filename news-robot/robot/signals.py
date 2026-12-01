@@ -167,7 +167,7 @@ def extract(finding, meta, interpretation=None):
             evidence["title"] = data["event"]
             evidence["titles"] = [data["event"], item.get("english") or label]
             if type(item.get("interest")) is int and 0 <= item["interest"] <= 100:
-                evidence["interest"] = item["interest"]
+                data["interest"] = evidence["interest"] = item["interest"]
             evidence["quote"] = label
             evidence["stage"] = event_stage(item.get("english") or label, category) or event_stage(data["event"], category)
             if item.get("event_date") and item["event_date"] in label and day(item["event_date"]):

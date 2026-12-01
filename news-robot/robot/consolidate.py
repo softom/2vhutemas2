@@ -141,6 +141,10 @@ def consolidate(state, actor, operation=None):
                 for target, reason in matches:
                     hits[corpus].add(target)
                     reasons.add((corpus, reason))
+        for member in members:
+            edge = state.get("source_edges", {}).get(member, {})
+            for target, result in edge.get("matches", {}).items():
+                reasons.add(("source", result["relation"] + " · " + target + " · " + result["reason"]))
         if len(members) > 1:
             reasons.add(
                 (
@@ -252,6 +256,9 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
             for key, data, e in rows:
                 if interpretation is None and s.get("retired_rules", {}).get(key) == ref(finding):
                     continue
+                rating = s.get("source_enrichment", {}).get(key, {})
+                if rating.get("finding") == ref(finding):
+                    data["interest"] = e["interest"] = rating["interest"]
                 pending[key] = (data, ref(finding))
                 if data["category_uid"] == pilot.COMPETITION and e.get("competition") and day(e["competition"]["submission"]) < today:
                     skipped["competition_closed"] += 1
