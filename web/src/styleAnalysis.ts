@@ -127,6 +127,28 @@ function mountCharts(widget: HTMLElement) {
   }
 }
 
+/**
+ * Колесо над подсказкой не перехватывает страницу.
+ *
+ * Список связей понятия не помещается в пол-экрана: плашка длиннее окна и
+ * прокручивается сама. Пока колесо уходило в плашку, читатель не мог уйти
+ * вниз по странице, если курсор оставался над ней, — это и есть «перехват
+ * прокрутки» (решение пользователя 01.12.2026). Теперь колесо прокручивает
+ * страницу (или диалог полного вида), а длинный список читается по полосе
+ * прокрутки и с клавиатуры.
+ */
+function scrollHost(element: HTMLElement): Element | null {
+  let node = element.parentElement;
+  while (node) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return document.scrollingElement;
+}
+
 /** Один экземпляр виджета: свои вкладки, своя кнопка и свои подсказки. */
 function mountInstance(widget: HTMLElement) {
   const uid = widget.dataset.styleUid ?? "";
@@ -224,13 +246,21 @@ function mountInstance(widget: HTMLElement) {
       template.innerHTML = html;
       const node = template.content.firstElementChild;
       if (!node) return;
-      tip = node as HTMLElement;
-      tip.id = hintId;
-      holder.append(tip);
-      placeTip(tip, trigger, holder);
-      tip.addEventListener("mouseenter", show);
-      tip.addEventListener("mouseleave", hideSoon);
-      tip.addEventListener("focusout", hideOnFocusOut);
+      const element = node as HTMLElement;
+      tip = element;
+      element.id = hintId;
+      holder.append(element);
+      placeTip(element, trigger, holder);
+      element.addEventListener("mouseenter", show);
+      element.addEventListener("mouseleave", hideSoon);
+      element.addEventListener("focusout", hideOnFocusOut);
+      // Колесо над подсказкой уходит странице, а не в саму плашку.
+      element.addEventListener("wheel", (event) => {
+        const host = scrollHost(element);
+        if (!host) return;
+        event.preventDefault();
+        host.scrollBy({ top: event.deltaY, left: event.deltaX });
+      }, { passive: false });
       trigger.setAttribute("aria-describedby", hintId);
       trigger.dataset.hintLoaded = "true";
     };
