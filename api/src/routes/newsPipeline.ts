@@ -34,7 +34,8 @@ async function findingVersion(uid:string, version:number):Promise<Item|null> {
 async function signalCards(state:Record<string,any>, ids:string[], params:URLSearchParams) {
   const scope=await read(base+"/state/source-scope.json") as {sources:Source[]};
   const sources=new Map(scope.sources.map(s=>[s.uid,s.title]));
-  const categories=await sql`select id,short_title from app.news_categories`;
+  const categories=await sql`select id,short_title,color from app.news_categories`;
+  const colors=new Map(categories.map(row=>[String(row.id),String(row.color)]));
   const names=new Map(categories.map(row=>[String(row.id),String(row.short_title)]));
   const category=params.get("category")||"", keyword=(params.get("keyword")||"").trim();
   const normalize=(s:string)=>s.toLocaleLowerCase("ru").replaceAll("ё","е");
@@ -107,19 +108,29 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
       const publisher=sources.get(f.data.source_uid);
       const origin=publisher && publisher!==publication.hostname ? publisher+" ("+publication.hostname+")" : publication.hostname;
       const edge=state.source_edges?.[signal.uid];
-      const checked=edge?.finding?.uid===ref.uid && edge.finding.version===ref.version && edge.status==="read" && edge.url;
-      const attribution=checked ? "<p>Проверена публикация на "+esc(new URL(edge.url).hostname)+". "+
-        (Object.keys(edge.matches||{}).length ? "Результат сопоставления сохранён." : "Отдельного сигнала по этой проверке нет.")+"</p>" : "";
-      return "<p>Источник сигнала: "+esc(origin)+"</p>"+attribution+
-        '<p>Находка: <a href="'+url+'">'+esc(f.title)+" · версия "+ref.version+"</a></p>";
+      const related=edge?.finding?.uid===ref.uid && edge.finding.version===ref.version ? edge : null;
+      const link=(address:string,label:string)=>/^https?:\/\//i.test(address)
+        ? '<a href="'+esc(address)+'">'+esc(label)+'</a>' : esc(label);
+      const primary=related?.source ? "<p><strong>Предполагаемый первоисточник</strong> · "+
+        (related.url ? link(related.url,related.source) : esc(related.source))+"</p>" : "";
+      const verdicts:Record<string,string>={partial:"Частичное подтверждение",supports:"Подтверждено",different:"Другое событие",contradicts:"Противоречие"};
+      const results=Object.values(related?.matches||{}).map((m:any)=>"<p><strong>"+esc(verdicts[m.relation]||"Сверка")+"</strong> · "+esc(m.reason)+"</p>").join("");
+      const status=related?.status==="read" ? "Страница прочитана. Отдельный сигнал не извлечён." : related?.status==="unresolved" ? "Проверка первоисточника не завершена." : "";
+      return '<p><strong>Где нашли</strong> · '+link(publication.href,origin)+' · <a href="'+url+'">Находка, версия '+ref.version+'</a></p>'+
+        primary+(results || (status ? "<p>"+status+"</p>" : ""));
     }));
     const input=signal.inputs?.[0];
     const saved=input && state.selected_interpretations?.[input.uid]?.[String(input.version)];
     const translation=saved?.result?.translation_text ? '<details><summary>Перевод Находки</summary><h4>'+esc(saved.result.translation_title)+'</h4><p style="white-space:pre-wrap">'+esc(saved.result.translation_text)+'</p></details>' : "";
-    return '<article id="signal-'+esc(signal.uid)+'"><p>Поступил '+time(signal.received)+" МСК</p>"+(legacy?"<p>Заголовок из Находки</p>":"<p>Что произошло</p>")+"<h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
-      " · "+(signal.tier?"Tier "+signal.tier:"Tier не определён")+" · Важность: "+(signal.interest===null?"без оценки":signal.interest+"/100")+" · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
+    const rawColor=colors.get(signal.data.category_uid)||"";
+    const color=/^#[0-9a-f]{6}$/i.test(rawColor)?rawColor:"#5a5047";
+    const channels=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    const ink=0.2126*channels[0]+0.7152*channels[1]+0.0722*channels[2]>0.179?"#000":"#fff";
+    const priority=signal.interest===null?"без оценки":signal.interest+"/100";
+    return '<article id="signal-'+esc(signal.uid)+'" style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem"><div style="background:'+color+';color:'+ink+';writing-mode:vertical-rl;text-align:start;padding:.65rem .25rem;font-weight:700">Приоритет · '+priority+'</div><div><p>Поступил '+time(signal.received)+" МСК</p>"+(legacy?"<p>Заголовок из Находки</p>":"<p>Что произошло</p>")+"<h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
+      " · "+(signal.tier?"Tier "+signal.tier:"Tier не определён")+ " · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
       (signal.data.synopsis?"<p><strong>"+(saved?.editorial_synopsis?"Редакторский синопсис":"Синопсис")+"</strong> · "+esc(signal.data.synopsis)+"</p>":"")+
-      (keywords(signal).length?"<p>Ключевые слова: "+keywords(signal).map(esc).join(", ")+"</p>":"")+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+translation+"</article>";
+      (keywords(signal).length?"<p>Ключевые слова: "+keywords(signal).map(esc).join(", ")+"</p>":"")+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+translation+"</div></article>";
   }));
   return tabs+(legacy?"<p>Правила переносили заголовок страницы. В эту выборку попадали и названия разделов сайта. Ключевые слова для этих записей не извлекались.</p>":"")+
     filters+"<p>Поступило за последний час: <strong>"+matching.filter(s=>recent(s,1)).length+"</strong> · за последние 24 часа: <strong>"+
