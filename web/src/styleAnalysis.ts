@@ -170,7 +170,13 @@ function bindWheel(): void {
     const rest = host.scrollHeight - host.clientHeight - host.scrollTop;
     if (event.deltaY > 0 ? rest <= 1 : host.scrollTop <= 1) return;
     event.preventDefault();
+    const before = host.scrollTop;
     host.scrollBy({ top: event.deltaY, left: event.deltaX });
+    if (host.scrollTop === before) {
+      // Хост не сдвинулся: под модальным диалогом страница не крутится.
+      // Тогда прокручиваем саму подсказку — список должен читаться.
+      (tip as HTMLElement).scrollBy({ top: event.deltaY, left: event.deltaX });
+    }
   }, { passive: false });
 }
 
