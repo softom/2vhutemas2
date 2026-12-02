@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, request } from "../api";
+import { request } from "../api";
 import { designTitle } from "../widgetModes";
 import type { Slot, Layout } from "./PageEditor";
 import type { WidgetDefinition } from "./PlacementBoard";
@@ -9,17 +9,10 @@ export type Contract = {design:{values:string[];default:string;titles?:Record<st
 export type Values = Record<string,string|number|null|{alias:string}>;
 const labels:Record<string,string>={entity_id:"Сущность",height:"Высота модели",title:"Заголовок",caption:"Подпись"};
 
-export function SlotProperties({slot,layout,widget,busy,onSave,onBusy,liveTarget}:{
-  liveTarget?:{active_page_id:string;active_type_id?:string};slot:Slot;layout:Layout;widget?:WidgetDefinition;busy:boolean;onSave:(l:Layout)=>void;onBusy:(b:boolean)=>void;
+export function SlotProperties({slot,layout,widget,busy,onSave,onBusy,liveTarget,sets}:{
+  sets:{id:string;title_ru:string}[];liveTarget?:{active_page_id:string;active_type_id?:string};slot:Slot;layout:Layout;widget?:WidgetDefinition;busy:boolean;onSave:(l:Layout)=>void;onBusy:(b:boolean)=>void;
 }) {
   const [width,setWidth]=useState(slot.column_span);
-  const [sets,setSets]=useState<{id:string;title_ru:string}[]>([]);
-  useEffect(()=>{
-    if(widget?.renderer_key!=="parameters")return;
-    let active=true;
-    api.parameterSets().then(r=>{if(active)setSets(r.items)}).catch(e=>{if(active)setNotice(e.message)});
-    return ()=>{active=false};
-  },[widget?.renderer_key]);
   const [design,setDesign]=useState(slot.design ?? "");
   const [display,setDisplay]=useState<Values>(slot.display_options ?? {});
   const [params,setParams]=useState<Values>(slot.call_params ?? {});
@@ -58,7 +51,7 @@ export function SlotProperties({slot,layout,widget,busy,onSave,onBusy,liveTarget
           if(e.target.value==="legacy"){const next={...values};delete next[key];set(next);}
           else change(e.target.value==="ALL"?"ALL":"");
         }}><option value="legacy">По настройкам типа</option><option value="ALL">ALL — все наборы</option><option value="some">Выбранные наборы</option></select>
-        {values[key]!==undefined && current!=="ALL" && sets.map(s=><label key={s.id}><input type="checkbox" checked={ids.includes(s.id)} onChange={e=>change((e.target.checked?[...ids,s.id]:ids.filter(id=>id!==s.id)).join(","))}/>{s.title_ru}</label>)}</fieldset>;
+        {values[key]!==undefined && current!=="ALL" && sets.map(s=><label className="pe-set-choice" key={s.id}><input type="checkbox" checked={ids.includes(s.id)} onChange={e=>change((e.target.checked?[...ids,s.id]:ids.filter(id=>id!==s.id)).join(","))}/><span>{s.title_ru}</span></label>)}</fieldset>;
       }
       if(f.type==="entity_uid"){
         const mode=typeof value==="object" && value?value.alias:typeof value==="string"?"uid":"";

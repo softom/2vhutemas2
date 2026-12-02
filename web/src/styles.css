@@ -1182,3 +1182,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
 .about-layout .catalog-grid { display: flex; flex-direction: column; gap: 1.25rem; }
 .about-layout > [data-section-slot] { min-width: 0; }
+
+.pe-properties label.pe-set-choice { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; column-gap:.5rem; cursor:pointer; }
+.pe-set-choice input[type=checkbox] { width:auto; margin:0; }

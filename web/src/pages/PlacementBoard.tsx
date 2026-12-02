@@ -20,8 +20,15 @@ function obstacle(layout: Layout, source: Source, {row,col}: Cell) {
   return hit ? "Место занимает «" + hit.widget_name + "»." : "";
 }
 
-export function PlacementBoard({layout,widgets,selected,busy,liveTarget,first,last,onSelect,onSave,onBusy}: {
-  layout: Layout | null; widgets: WidgetDefinition[]; selected: string; busy: boolean;
+function setSummary(value:unknown, sets:{id:string;title_ru:string}[]) {
+  if(value === "ALL") return "Все наборы (ALL)";
+  if(typeof value !== "string") return "По настройкам типа";
+  if(!value) return "Не выбраны";
+  return value.split(",").map(id=>sets.find(set=>set.id===id)?.title_ru ?? "Название недоступно").join(", ");
+}
+
+export function PlacementBoard({sets,layout,widgets,selected,busy,liveTarget,first,last,onSelect,onSave,onBusy}: {
+  sets:{id:string;title_ru:string}[]; layout: Layout | null; widgets: WidgetDefinition[]; selected: string; busy: boolean;
   liveTarget?: {active_page_id:string; active_type_id?:string};
   first?:string|null; last?:string|null; onSelect: (id: string) => void; onSave: (layout: Layout) => void; onBusy: (busy: boolean) => void;
 }) {
@@ -152,7 +159,7 @@ export function PlacementBoard({layout,widgets,selected,busy,liveTarget,first,la
             aria-pressed={selected===s.id} style={{touchAction:"none",userSelect:"none",cursor:editable ? "grab" : undefined,gridColumn:`${s.column_start}/span ${s.column_span}`,
               gridRow:`${rows.indexOf(s.row_start)+2}/span ${s.row_span}`}}
             onClick={e=>{if(suppressClick.current && e.detail){suppressClick.current=false;return;}if(source)void place({row:s.row_start,col:s.column_start});else onSelect(s.id);}}>
-            {editable && !!w?.widths.length && <span className="drag-handle" aria-hidden="true">⠿</span>}{s.widget_name ?? w?.name}{s.id===first && <small>Начало повтора</small>}{s.id===last && <small>Конец повтора</small>}<small>Ширина {s.column_span} · порядок {s.sort_order}</small></button>;
+            {editable && !!w?.widths.length && <span className="drag-handle" aria-hidden="true">⠿</span>}{s.widget_name ?? w?.name}{s.id===first && <small>Начало повтора</small>}{s.id===last && <small>Конец повтора</small>}<small>Ширина {s.column_span} · порядок {s.sort_order}</small>{w?.renderer_key==="parameters" && <small>Наборы: {setSummary(s.display_options?.parameter_sets,sets)}</small>}</button>;
         })}
       </div>
       {pointer && source && <span aria-hidden="true" style={{position:"fixed",left:pointer.x+12,top:pointer.y+12,

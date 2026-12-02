@@ -2,7 +2,7 @@ import { SelectionPanel, type Selection, sectionSources } from "./SelectionPanel
 import { SlotProperties, type Values } from "./SlotProperties";
 import { PlacementBoard, type WidgetDefinition } from "./PlacementBoard";
 import { useEffect, useState } from "react";
-import { request } from "../api";
+import { api, request } from "../api";
 
 type Named = { id: string; name: string };
 type Page = Named & { current_layout_id: string | null };
@@ -67,6 +67,12 @@ function LayoutExamples({id}: {id:string}) {
 }
 
 function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; typeId: string; catalog: Catalog; onCreated: (l: Layout) => void; onAssigned: () => Promise<void>}) {
+  const [sets,setSets]=useState<{id:string;title_ru:string}[]>([]);
+  useEffect(()=>{
+    let active=true;
+    api.parameterSets().then(r=>{if(active)setSets(r.items)}).catch(e=>{if(active)setError(e.message)});
+    return ()=>{active=false};
+  },[]);
   const sourceRoot = page.id === "39ee9267-1a0e-4928-b608-24bf91f68105" ? catalog.types.find(t => t.code === "news")?.id : sectionSources[page.id];
   const versions = catalog.layouts.filter(l => l.page_id === page.id);
   const [active, setActive] = useState<string | null>(null);
@@ -152,11 +158,11 @@ function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; type
     {error && <p role="alert">{error}</p>}
     {layout && sourceRoot && <SelectionPanel key={layout.id} layout={layout} types={catalog.types} root={sourceRoot} busy={busy} onBusy={setBusy} onSave={setLayout} onMarks={setMarks}/>}
     <div className="pe-workspace">
-      <PlacementBoard key={chosen} liveTarget={chosen && chosen===active ? {active_page_id:page.id,active_type_id:typeId || undefined} : undefined} layout={layout} widgets={catalog.widgets} selected={selected} busy={busy}
+      <PlacementBoard sets={sets} key={chosen} liveTarget={chosen && chosen===active ? {active_page_id:page.id,active_type_id:typeId || undefined} : undefined} layout={layout} widgets={catalog.widgets} selected={selected} busy={busy}
         first={marks?.layoutId===chosen?marks.first:layout?.first_slot_id} last={marks?.layoutId===chosen?marks.last:layout?.last_slot_id} onSelect={setSelected} onBusy={setBusy} onSave={setLayout} />
       <aside><h2>Выбранный слот</h2>{slot ? <><strong>{slot.widget_name ?? catalog.widgets.find(w=>w.id===slot.widget_id)?.name}</strong>
         <dl><dt>Строка</dt><dd>{slot.row_start}</dd><dt>Колонка</dt><dd>{slot.column_start}</dd>
-        <dt>Ширина</dt><dd>{slot.column_span}</dd><dt>Высота</dt><dd>{slot.row_span}</dd><dt>Порядок чтения</dt><dd>{slot.sort_order}</dd></dl>{layout && <SlotProperties liveTarget={chosen===active?{active_page_id:page.id,active_type_id:typeId || undefined}:undefined} key={slot.id+":"+layout.revision} slot={slot} layout={layout} widget={catalog.widgets.find(w=>w.id===slot.widget_id)} busy={busy} onBusy={setBusy} onSave={setLayout}/>}</>
+        <dt>Ширина</dt><dd>{slot.column_span}</dd><dt>Высота</dt><dd>{slot.row_span}</dd><dt>Порядок чтения</dt><dd>{slot.sort_order}</dd></dl>{layout && <SlotProperties sets={sets} liveTarget={chosen===active?{active_page_id:page.id,active_type_id:typeId || undefined}:undefined} key={slot.id+":"+layout.revision} slot={slot} layout={layout} widget={catalog.widgets.find(w=>w.id===slot.widget_id)} busy={busy} onBusy={setBusy} onSave={setLayout}/>}</>
         : <p>Слот не выбран.</p>}</aside>
     </div>
   </>;
