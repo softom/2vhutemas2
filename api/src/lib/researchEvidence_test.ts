@@ -29,7 +29,10 @@ Deno.test("Aliases require independent pages and ignore infobox markup", () => {
   }
 });
 Deno.test("Bad scripts blocked; contrast marked for review", () => {
-  for (const field of ["rationale", "candidate_name"]) {
+  if(attributionProposal({...raw,rationale:"Фoрмa призm"},[],src).rationale!=="Форма призм")throw Error("homoglyph repair");
+  const resolved=attributionProposal({...raw,concept_id:3614,candidate_name:"Фoрмa",rationale:"Проcтранcтвенный метод"},[{id:3614,axis:"art_styles",title_ru:"Прагматическая утопия"}],src);
+  if(resolved.rationale!=="Пространственный метод"||resolved.candidate_name)throw Error("resolved concept");
+  for (const field of ["candidate_name"]) {
     let blocked = false;
     try {
       attributionProposal({ ...raw, [field]: "Фoрмa театра" }, [], src);

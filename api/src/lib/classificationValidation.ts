@@ -5,7 +5,12 @@ import {sourceQuality} from './sourceEvidence.ts';
 export const AXES={art_epochs:'Эпоха / парадигма',form_method:'Метод формообразования',art_styles:'Направление / школа',morphological_trait:'Морфологический признак'};
 export const RELATIONS=['classification_membership','influence','classification_citation','classification_trait','classification_negation'];
 export const normalized=(s:unknown)=>String(s||'').normalize('NFC').replace(/\s+/g,' ').trim();
-const stripRefs=(s:string)=>s.replace(/\[\d{1,4}\]/g,'').replace(/\s+/g,' ').trim();
+const homoglyphs:Record<string,string>={a:'а',c:'с',e:'е',k:'к',m:'м',o:'о',p:'р',x:'х',y:'у',A:'А',B:'В',C:'С',E:'Е',H:'Н',K:'К',M:'М',O:'О',P:'Р',T:'Т',X:'Х'};
+function repairRationale(text:string){
+ return text.replace(/[A-Za-zА-Яа-яЁё]+/g,word=>/[А-Яа-яЁё]/.test(word)
+  ?word.replace(/(?<![A-Za-z])[A-Za-z](?![A-Za-z])/g,c=>homoglyphs[c]??c):word);
+}
+const stripRefs=(s:string)=>s.replace(/\[\d{1,4}\]/g,'').replace(/\s+/g,' ').replace(/ +(?=[.,;:!?)\]])/g,'').replace(/([(\[]) +/g,'$1').trim();
 export function resolveConcept(raw:any,catalog:any[]){
  return raw.concept_id==null?matchCandidateConcept(raw.candidate_name,raw.axis,catalog):catalog.find(c=>Number(c.id)===Number(raw.concept_id));
 }
@@ -60,8 +65,8 @@ export function attributionProposal(raw:any,catalog:any[],sources:any[]){
  const relation=positive?(traitAxis?'classification_trait':'classification_membership'):
   axis==='form_method'&&requested==='classification_citation'?'classification_trait':requested;
  if(relation!=='classification_negation'&&!positive&&axis!=='art_styles'&&relation!=='classification_trait')throw Error('Роль недопустима для выбранной оси');
- const zone=normalizeZone(raw.zone),phase=normalized(raw.phase),rationale=normalized(raw.rationale);
- if(/[А-Яа-яЁё][A-Za-z]|[A-Za-z][А-Яа-яЁё]/.test(rationale+' '+normalized(raw.candidate_name)))throw Error('mixed_script: смешение алфавитов внутри слова');
+ const zone=normalizeZone(raw.zone),phase=normalized(raw.phase),rationale=repairRationale(normalized(raw.rationale));
+ if(/[А-Яа-яЁё][A-Za-z]|[A-Za-z][А-Яа-яЁё]/.test(rationale+' '+(concept?'':normalized(raw.candidate_name))))throw Error('mixed_script: смешение алфавитов внутри слова');
  const polarity_warning=relation!=='classification_negation'&&/(?:^|\s)(?:а не|не является|не относится к|в отличие от)\s/iu.test(rationale);
  const foreign=(s:string)=>s.replace(/[а-яё]/gi,'').match(/\p{L}/gu)?.length||0;
  if(foreign(zone)||foreign(phase))throw Error('Название зоны и описание фазы должны быть на русском языке');
@@ -101,7 +106,7 @@ export function attributionFromFragment(raw:any,fragments:any[]){
   // Map the citation-free comparison back to a literal range in this fragment.
   const offsets:number[]=[];let clean="";
   for(const m of typography(text).matchAll(/\[\d{1,4}\]|[\s\S]/g)){
-   if(m[0].length>1 || (m[0]===" " && clean.endsWith(" ")))continue;
+   if(m[0].length>1 || (m[0]===" " && (clean.endsWith(" ") || /[(\[]$/.test(clean) || /^[.,;:!?)\]]/.test(text[m.index!+1]||""))))continue;
    clean+=m[0];offsets.push(m.index!);
   }
   const key=stripRefs(needle),start=clean.indexOf(key);

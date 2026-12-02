@@ -1,5 +1,5 @@
 import {combinedStyleCoverage,publishedStyleEvidence} from "./publishedStyleCoverage.ts";
-import { analysisPlan, type Depth } from "./researchBudget.ts";
+import { analysisPlan, distinctPages, type Depth } from "./researchBudget.ts";
 import { discoverAliases, relevantCount, usableAlias } from "./discoverAliases.ts";
 import { firstStyleSources } from "./styleSourceQuota.ts";
 import { isExcludedResearchRow } from "./researchSourcePolicy.ts";
@@ -121,7 +121,9 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       let batch: Row[];
       if (round === 1) {
         const seen = new Set(cycle.seen);
-        batch = firstStyleSources(eligible().filter((s) => !seen.has(s.source_uid)), [], names(),set.task.domainRegistry);
+        const pool = eligible();
+        const fresh = distinctPages(pool.filter(s => !seen.has(s.source_uid)), pool.filter(s => seen.has(s.source_uid)));
+        batch = firstStyleSources(fresh, [], names(),set.task.domainRegistry);
       } else {
         const coverage=combinedStyleCoverage(o.published,proposals,sources,set.task);
         const targets=coverage.deficient_axes;
@@ -156,7 +158,8 @@ export async function runStyleRounds(o: Options): Promise<Row> {
         cycle.search_warnings=collected.warnings;
         cycle.web_unavailable=collected.webUnavailable===true;
         sources = collected.sources;
-        batch = sources.filter((s) => !known.has(s.source_uid)).slice(0, 25);
+        const analyzed = new Set([...cycle.seen, ...cycle.history.flatMap((entry:Row) => entry.analyzed_source_ids || [])]);
+        batch = distinctPages(sources.filter((s) => !known.has(s.source_uid)), sources.filter((s) => analyzed.has(s.source_uid))).slice(0, 25);
       }
       cycle.batch = batch.map((s) => s.source_uid);
       await o.save(combine(empty()), round > 1 ? sources : undefined);

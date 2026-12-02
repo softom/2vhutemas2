@@ -87,6 +87,7 @@ export function extractPage(bytes:Uint8Array,type:string,url:string){
   }
   try{const clone=document.cloneNode(true);Object.defineProperty(clone,'documentURI',{value:url});Object.defineProperty(clone,'baseURI',{value:url});const article=new Readability(clone as any,{charThreshold:300,maxElemsToParse:40000}).parse();if(article?.textContent&&article.textContent.trim().length>=300){text=tidy(article.textContent);title=article.title||title;author=article.byline||author;method='readability';}}catch{/* DOM fallback below; no external service. */}
   if(!text){for(const n of document.querySelectorAll('script,style,noscript,nav,footer,header,aside,form,iframe,svg'))n.remove();const root=document.querySelector('article,main,[role="main"]');if(!root)throw new Error('Не удалось выделить основной текст');text=tidy(Array.from(root.querySelectorAll('h1,h2,h3,p,li,td')).map((n:any)=>n.textContent||'').join('\n\n'));method='semantic-html';}
+  text=text.replace(/ +(?=[.,;:!?)\]])/g,'').replace(/([(\[]) +/g,'$1');
  }
  if(text.length<300)throw new Error('Недостаточно текста страницы');
  return {text:text.slice(0,MAX_TEXT),title,language,author,method,quality:text.length>MAX_TEXT?'partial':'page',final_url:url};

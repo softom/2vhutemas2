@@ -1,5 +1,5 @@
 import {sourceWeight} from "./sourceAuthority.ts";
-import {objectNameMatcher} from './researchBudget.ts';
+import {distinctPages,objectNameMatcher} from './researchBudget.ts';
 type Row=Record<string,any>;
 
 // Only source metadata counts: a word introduced by a search query is not evidence of genre.
@@ -28,7 +28,7 @@ export function firstStyleSources<T extends Row>(pool:T[],existing:T[],names:str
   const externalLimit=50,reserved=18;
   const matches=objectNameMatcher(names);
   const onTopic=(r:Row)=>matches([r.source_title,r.source_excerpt,r.source_text,r.source_url].filter(Boolean).join(" "));
-  const eligible=rankedStyleSources(pool,names,registry);
+  const eligible=distinctPages(rankedStyleSources(pool,names,registry),existing);
   const needed=Math.max(0,reserved-existing.filter(r=>criticalSource(r)&&onTopic(r)).length);
   const seats=Math.max(0,externalLimit-existing.length);
   const specialist=eligible.filter(criticalSource).slice(0,Math.min(needed,seats));

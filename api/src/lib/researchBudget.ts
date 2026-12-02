@@ -30,7 +30,7 @@ export function competingOffice(source:any,authors:string[]):string|undefined{
  const title=source.source_title||'';
  const address=String(source.source_url||"").split(/[?#]/)[0].replace(/[-_/]/g," ");
  if(/competition (?:entry|proposal)|\bproposal\b|shortlist|competition.{0,80} by /i.test(title+" "+address)){
-  const page=" "+nameKey([title,address,source.source_excerpt,source.source_text].join(" "))+" ";
+  const page=" "+nameKey([title,address].join(" "))+" ";
   if(!authors.some(a=>nameKey(a).split(" ").some(w=>w.length>=3&&!["architecture","architects","studio","partners"].includes(w)&&page.includes(" "+w+" "))))return "конкурсная заявка без автора объекта";
  }
  const brand=title.split(/\s+[—–|-]\s+|\s*\|\s*/u).find((s:string)=>
@@ -44,6 +44,16 @@ export function competingOffice(source:any,authors:string[]):string|undefined{
  if(!keys.length||keys.some(k=>{const tokens=k.split(' ').filter(w=>!['architecture','architects','studio','partners'].includes(w));return tokens.length&&page.includes(tokens[tokens.length-1])}))return;
  return brand||host;
 }
+// Set uses the complete text as its hash key and confirms equality on collisions.
+export function distinctPages<T extends {source_text?:string}>(rows:T[],previous:T[]=[]){
+ const seen=new Set(previous.map(r=>r.source_text).filter(Boolean));
+ return rows.filter(r=>{
+  if(!r.source_text)return true;
+  if(seen.has(r.source_text))return false;
+  seen.add(r.source_text);
+  return true;
+ });
+}
 export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth="medium"){
  const style=set.code==='style_solutions';
  const preset=presets[depth];
@@ -54,10 +64,14 @@ export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth
  const usable=external.filter(s=>!!(s.source_text||s.source_excerpt));
  const matchesObject=objectNameMatcher(names);
  const exclusions:{url:string;office:string}[]=[];
- const relevant=usable.filter(s=>{
+ const matching=usable.filter(s=>{
   const office=style?competingOffice(s,set.researchAuthors||[]):undefined;
   if(office){exclusions.push({url:s.source_url,office});return false}
+  // Single-project catalogue entries often include links to related buildings in the body.
+  if(style && names.length && /\/projects?\/(?:[^/?#]+\/)*\d+\/[^/?#]+/i.test(s.source_url||'') && s.source_title)
+   return matchesObject(s.source_title)||matchesObject(String(s.source_url).replace(/[-_]/g,' '));
   return [s.source_title,s.source_excerpt,s.source_text].some(text=>text && matchesObject(text));});
+ const relevant=style?distinctPages(matching):matching;
  const chunkSize=set.code==='style_solutions'?40000:30000;
  const limit=Math.min(maxChars,maxCalls*chunkSize);
  const inputChars=relevant.reduce((sum,s)=>sum+String(s.source_text||s.source_excerpt).length,0);
