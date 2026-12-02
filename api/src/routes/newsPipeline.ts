@@ -31,7 +31,7 @@ async function findingVersion(uid:string, version:number):Promise<Item|null> {
     return {...record,title:meta.title || record.data.url};
   } catch(e){if(e instanceof Deno.errors.NotFound)return null;throw e;}
 }
-async function signalCards(state:Record<string,any>, ids:string[], params:URLSearchParams) {
+async function signalSelection(state:Record<string,any>, ids:string[], params:URLSearchParams) {
   const scope=await read(base+"/state/source-scope.json") as {sources:Source[]};
   const sources=new Map(scope.sources.map(s=>[s.uid,s.title]));
   const categories=await sql`select id,short_title,color from app.news_categories`;
@@ -105,6 +105,10 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     (!legacy && terms.length ? '<details'+(keyword?' open':'')+'><summary>Ключевое слово'+(keyword?' · '+esc(keyword):'')+'</summary>'+
       choices("Ключевые слова","keyword",[["","Все слова"],...terms.map(t=>[t,t])],keyword)+'</details>':"")+
     '<a href="?view='+view+'">Сбросить</a>';
+  return {signals, tabs, filters, sources, names, colors, keywords, target, legacy, matching, recent, view, modelCount, pages, page, pageUrl};
+}
+async function signalCards(state:Record<string,any>, ids:string[], params:URLSearchParams) {
+  const {signals, tabs, filters, sources, names, colors, keywords, target, legacy, matching, recent, view, modelCount, pages, page, pageUrl}=await signalSelection(state,ids,params);
   const cards=await Promise.all(signals.slice((page-1)*25,page*25).map(async signal=>{
     const ev=state.evidence?.[signal.uid];
     const method=ev?.extraction_method || (ev ? (ev.quote ? "llm" : "rules") : null);
@@ -264,13 +268,18 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
     const keys=Object.keys(state.active);
     if(step==="signals")body=await signalCards(state,[...new Set<string>(keys.flatMap(k=>state.active[k]))],params);
     else {
-      const categories=await sql`select id,short_title from app.news_categories order by short_title`;
-      const selected=params.get("category");
-      const filter='<form method="get"><label>Категория <select name="category"><option value="">Все категории</option>'+
-        categories.map(c=>'<option value="'+esc(c.id)+'"'+(String(c.id)===selected?' selected':'')+'>'+esc(c.short_title)+'</option>').join("")+
-        '</select></label> <button>Применить</button></form>';
-      const stories=keys.filter(k=>!selected || state.active[k].some((id:string)=>state.signals[id]?.at(-1)?.data.category_uid===selected));
-      const siteIds=[...new Set<string>(stories.flatMap(k=>state.active[k].flatMap((id:string)=>(state.relations?.[id]?.site||[]).map((v:any)=>String(v.uid)))))]
+      const owner=new Map<string,string>();
+      for(const key of keys)for(const id of state.active[key])owner.set(id,key);
+      const selection=await signalSelection(state,[...owner.keys()],params);
+      const members:Record<string,string[]>={};
+      const stories:string[]=[];
+      for(const signal of selection.signals){
+        const key=owner.get(signal.uid)!;
+        if(!members[key]){members[key]=[];stories.push(key);}
+        members[key].push(signal.uid);
+      }
+      const filter=selection.tabs+selection.filters;
+      const siteIds=[...new Set<string>(stories.flatMap(k=>members[k].flatMap((id:string)=>(state.relations?.[id]?.site||[]).map((v:any)=>String(v.uid)))))]
         .filter(id=>/^\d+$/.test(id));
       const pages=siteIds.length ? await sql`select id::text,slug from app.entities where status='published' and id=any(${siteIds}::bigint[])` : [];
       const slugs=new Map(pages.map(row=>[String(row.id),String(row.slug)]));
@@ -290,11 +299,11 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
       }
       const rows=await Promise.all(stories.map(async k=>{
         const title=state.stories[k].at(-1).data.summary;
-        const sections=await Promise.all(state.active[k].map(async (id:string)=>{
+        const sections=await Promise.all(members[k].map(async (id:string)=>{
           const r=state.relations?.[id], signal=state.signals[id]?.at(-1);
           if(!signal)return "";
           const heading='<a href="'+signalUrl(id)+'">'+esc(signal.data.event)+'</a>';
-          const intro=(state.active[k].length>1 || title!==signal.data.event?'<h4>Сигнал · '+heading+'</h4>':'')+
+          const intro=(members[k].length>1 || title!==signal.data.event?'<h4>Сигнал · '+heading+'</h4>':'')+
             (signal.data.synopsis?'<p>'+esc(signal.data.synopsis)+'</p>':'');
           const sourceDomains=(await origins(id)).map(s=>s.domain);
           const links=await Promise.all((signal.inputs||[]).map(async (ref:{uid:string;version:number})=>{
@@ -340,11 +349,11 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           return attached+'<details style="margin-top:.65rem"><summary>Найденные связи ('+candidates.size+')'+(sourceDomains.length?' · '+esc(sourceDomains.join(', ')):'')+'<small style="display:block">'+counts.map((n,i)=>n?['Только ключ','Только вектор','Ключ и вектор'][i]+' · '+n:'').filter(Boolean).join(' / ')+'</small></summary>'+
             '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards.join('')+'</ul></details>';
         }));
-        const single=state.active[k].length===1 && state.signals[state.active[k][0]]?.at(-1)?.data.event===title;
+        const single=members[k].length===1 && state.signals[members[k][0]]?.at(-1)?.data.event===title;
         return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
-          '<h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(state.active[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+sections.join("")+'</article>';
+          '<h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(members[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+sections.join("")+'</article>';
       }));
-      body=filter+"<p>Всего: "+stories.length+'</p><div style="display:grid;gap:1rem">'+rows.join("")+'</div>';
+      body=filter+"<p>Историй: "+stories.length+' · Сигналов: '+selection.signals.length+'</p><div style="display:grid;gap:1rem">'+rows.join("")+'</div>';
     }
   }else{
     const list=[];
