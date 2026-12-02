@@ -94,12 +94,13 @@ export async function gather(identity:SearchIdentity|string,set:Row,previous:Row
   }
  }
  const sourceLimit=supplement?existing.length+25:100;
+ let webAvailable=false;
  const candidates:Row[]=[];
  const canonical=(value:string)=>{try{const u=new URL(value);u.hash='';return u.href.replace(/\/$/,'');}catch{return value;}};
  const byUrl=new Map(rows.map(r=>[canonical(r.source_url),r]));
  for(const [index,plan] of queries.entries()){
   onProgress({phase:`Поиск (${plan.language}): ${plan.query}`,done:index,total:queries.length});
-  const result=await collectResearch({sketch:{title:plan.title,sources:[]},sources:[]},caller,'',{...plan,deferSourceLimit:style});warnings.push(...result.warnings);
+  const result=await collectResearch({sketch:{title:plan.title,sources:[]},sources:[]},caller,'',{...plan,deferSourceLimit:style});warnings.push(...result.warnings);webAvailable ||= result.webAvailable;
   await recordDomainHits(result.sources.filter(s=>!isOwnResearchSource(s.url)).map(s=>s.url));
   for(const s of result.sources){
    if(isOwnResearchSource(s.url))continue;
@@ -134,7 +135,7 @@ export async function gather(identity:SearchIdentity|string,set:Row,previous:Row
  }}));
  const downloaded=rows.filter(r=>r.source_text&&!isExcludedResearchRow(r)).length;
  warnings.push(`Текст страницы доступен: ${downloaded}; только поисковые выдержки или ошибки: ${rows.filter(r=>!r.source_text&&!isExcludedResearchRow(r)).length}.`);
- return {sources:rows,warnings:[...new Set(warnings)]};
+ return {sources:rows,warnings:[...new Set(warnings)],webUnavailable:queries.length>0&&!webAvailable};
 }
 export function validateProposal(raw:Row,parameters:Row[],sourceIds:Set<string>){
  if(!raw||typeof raw!=='object')throw new Error('Предложение должно быть объектом');

@@ -1,5 +1,5 @@
 import { bounded } from "./boundedResponse.ts";
-import { paidSearch } from "./paidSearch.ts";
+import { paidSearch, SearchBlocked } from "./paidSearch.ts";
 import {classificationCatalog} from './classification.ts';
 import { isOwnResearchSource } from './researchSourcePolicy.ts';
 import { config } from './config.ts';
@@ -17,7 +17,10 @@ export async function collectResearch(d:any,caller:Caller,topic='архитек�
  const sources:ResearchSource[]=[],warnings:string[]=[];
  for(const s of [...(d.sketch.sources||[]),...(d.sources||[])])if(s.url){try{sources.push(source(s.url,s.title||s.url,s.description||'','dossier','provided'));}catch{warnings.push('Пропущена некорректная ссылка досье');}}
  const title=d.sketch.title;const query=options?.query||title+' '+topic;
- async function provider(name:string,fn:()=>Promise<ResearchSource[]>){try{const found=await fn();if(!found.length)warnings.push(name+': результатов нет');sources.push(...found);}catch{warnings.push(name+': поиск не выполнен');}}
+ let yandexAnswered=false, webFound=false;
+ async function provider(name:string,fn:()=>Promise<ResearchSource[]>){try{const found=await fn();if(name==="Yandex")yandexAnswered=true;
+ if(name==="Веб-поиск"){webFound=found.length>0;}
+ if(!found.length)warnings.push(name+': результатов нет');sources.push(...found);}catch(error){warnings.push(name+': '+(error instanceof SearchBlocked?error.message:'поиск не выполнен'));}}
  const tasks:Promise<void>[]=[];
  for(const lang of options?[...new Set([/^[a-z]{2,3}$/.test(options.language)&&options.language!=='und'?options.language:'en',...(/[А-Яа-яЁё]/.test(title)?[]:['en'])])]:['ru','en','es'])tasks.push(provider('Wikipedia '+lang,async()=>{
   const response=await fetch(`https://${lang}.wikipedia.org/w/api.php?`+new URLSearchParams({action:'query',list:'search',srsearch:title,srlimit:'10',format:'json'}),{redirect:'error',signal:AbortSignal.timeout(10000)});
@@ -50,7 +53,7 @@ export async function collectResearch(d:any,caller:Caller,topic='архитек�
   s.observations=[{query:s.provider.startsWith('Wikipedia')?title:query,language:s.provider.startsWith('Wikipedia')?s.provider.split(' ').at(-1)!:options?.language||'ru',provider:s.provider}];
   const existing=unique.get(key);if(existing)existing.observations!.push(...s.observations);else unique.set(key,s);
  }
- return {sources:options?.deferSourceLimit?[...unique.values()]:[...unique.values()].slice(0,50),warnings};
+ return {sources:options?.deferSourceLimit?[...unique.values()]:[...unique.values()].slice(0,50),warnings,webAvailable:yandexAnswered || webFound};
 }
 export async function runResearch(d:any,caller:Caller,job:string){
  if(!config.search.apiKey)throw new ApiError('unavailable','Поисковая модель не настроена');

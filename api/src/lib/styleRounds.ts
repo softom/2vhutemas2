@@ -152,6 +152,8 @@ export async function runStyleRounds(o: Options): Promise<Row> {
             },
           },
         );
+        cycle.search_warnings=collected.warnings;
+        cycle.web_unavailable=collected.webUnavailable===true;
         sources = collected.sources;
         batch = sources.filter((s) => !known.has(s.source_uid)).slice(0, 25);
       }
@@ -188,6 +190,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       )
       : empty();
     partial = undefined;
+    r.warnings=[...new Set([...(cycle.search_warnings||[]),...r.warnings])];
     const merged = combine(r);
     if (r.failed_parts) return merged;
     const before = relevantCount(batch, names());
@@ -241,6 +244,15 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       accepted: r.proposals.length,
       coverage: merged.coverage,
     });
+    if(deficient.length && cycle.web_unavailable){
+      const reason="Автодобор приостановлен: веб-поиск недоступен. Проверьте диагностику провайдеров и продолжите через «Доделать».";
+      progress({phase:reason,done:round,total:maxRounds});
+      // Retry the same search plan. gather excludes already stored URLs, and
+      // the checkpoint below retains all completed analysis from this batch.
+      return {...merged,cycle:{...cycle,batch:null,round_complete:false,finished:false,reason,
+        baseCount:merged.proposals.length,baseReceived:merged.received,baseRejected:merged.rejected,
+        baseRejectCount:merged.rejected_proposals.length},warnings:[...r.warnings,reason]};
+    }
     const target = deficient;
     const reason = styleStopReason(round, merged.coverage, plan.summary.relevant_sources, o.identity.year);
     if (reason) {
