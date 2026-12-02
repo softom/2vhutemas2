@@ -309,7 +309,7 @@ entities.get("/:id", async (c: Context<AppEnv>) => {
                                'is_ongoing', iv.is_ongoing, 'note', iv.note,
                                -- Таблица (площадная программа): строки по кодам колонок.
                                'rows', case when iv.table_value is not null
-                                            then app.table_rows_json(p.id, iv.table_value) end)
+                                            then app.table_rows_json(p.id, iv.table_value, ${drafts}) end)
                                order by p.sort_order, p.title_ru, iv.sort_order)
                             from app.read_values(${drafts}) iv
                             join app.parameters p on p.id = iv.parameter_id

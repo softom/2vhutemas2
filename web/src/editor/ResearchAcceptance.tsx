@@ -9,7 +9,7 @@ export function ResearchAcceptance({title,proposals,sources,indicators,fields,on
  const [newTitle,setNewTitle]=useState(()=>{let n=1;while(indicators.some(g=>g.title===`${title} — исследование №${n}`))n++;return `${title} — исследование №${n}`;});
  const existing=groups.find(g=>g.key===target)?.group,valid=target==='new'?!!newTitle.trim()&&!indicators.some(g=>g.title===newTitle.trim()):!!existing,before=existing?.values||[];
  function display(v:IndicatorValue,p:any):string{
-  if(v.rows)return v.rows.map(row=>Object.entries(row).map(([k,x])=>`${p.columns?.find((c:any)=>c.code===k)?.title||k}: ${typeof x==='object'?JSON.stringify(x):x}`).join('; ')).join('\n');
+  if(v.rows)return v.rows.map(row=>Object.entries(row).map(([k,x])=>`${p.columns?.find((c:any)=>c.code===k)?.title||k}: ${typeof x==='object'&&x&&'title' in x?(x as any).title:typeof x==='object'?JSON.stringify(x):x}`).join('; ')).join('\n');
   const f=fields.find(f=>f.parameter===v.parameter);return String(v.text_value??(v.bool_value!=null?(v.bool_value?'Да':'Нет'):v.option?(v.option_title||f?.options?.find(o=>o.code===v.option)?.title||v.option):v.date_start_year!=null?`${v.date_start_year}${v.date_end_year!=null?'–'+v.date_end_year:''}`:v.num_value??'Не заполнено'));
  }
  const rows:ProposalRow[]=proposals.map(p=>{const old=before.filter(v=>v.parameter===p.parameter),after=mergeResearchValues(before,[proposalValue(p,sources)],fields).filter(v=>v.parameter===p.parameter),a=old.map(v=>display(v,p)).join('\n'),b=after.map(v=>display(v,p)).join('\n'),repeat=valid&&a===b;

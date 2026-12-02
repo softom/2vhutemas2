@@ -650,6 +650,19 @@ function cellText(cell: unknown): string {
   return String(cell);
 }
 
+/** Ячейка таблицы в HTML: сущность — ссылкой, вариант — названием, число — с разрядами. */
+function cellHtml(cell: unknown): string {
+  if (cell === null || cell === undefined) return "";
+  if (typeof cell === "object") {
+    const obj = cell as { title?: string; slug?: string };
+    const title = String(obj.title ?? "").trim();
+    if (!title) return "";
+    return obj.slug ? `<a href="${escapeHtml(entityPath(obj.slug))}">${escapeHtml(title)}</a>` : escapeHtml(title);
+  }
+  if (typeof cell === "number") return escapeHtml(num(cell));
+  return escapeHtml(String(cell));
+}
+
 /** Значение-таблица на странице — как есть. Площадная программа — свой раздел. */
 export function tableValueHtml(value: CardValue): string {
   const e = escapeHtml;
@@ -663,9 +676,20 @@ export function tableValueHtml(value: CardValue): string {
       try { if (tag) language = languages.of(tag) ?? tag; } catch { /* historical language label */ }
       return [cellText(row.concept_name_kind), language, name].filter(Boolean).map(e).join(" · ");
     }
+    if (value.parameter === "concept_slogans" || value.parameter === "concept_features") {
+      const prefix = value.parameter === "concept_slogans" ? "concept_slogan_" : "concept_feature_";
+      const ru = cellText(row[prefix + "ru"]).trim();
+      const orig = cellText(row[prefix + "original"]).trim();
+      const author = cellHtml(row[prefix + "author"]);
+      const rawYear = row[prefix + "year"];
+      const year = rawYear !== null && rawYear !== undefined && rawYear !== "" ? e(String(rawYear)) : "";
+      const textPart = ru && orig ? `${e(ru)} <em>(${e(orig)})</em>` : ru ? e(ru) : orig ? `<em>${e(orig)}</em>` : "";
+      const meta = [author, year].filter(Boolean).join(", ");
+      return [textPart, meta].filter(Boolean).join(" — ");
+    }
     return (value.columns ?? []).flatMap(column => {
-      const text = cellText(row[column.code]).trim();
-      return text ? [e(column.title) + " — " + e(text) + (column.unit ? " " + e(column.unit) : "")] : [];
+      const rendered = cellHtml(row[column.code]).trim();
+      return rendered ? [e(column.title) + " — " + rendered + (column.unit ? " " + e(column.unit) : "")] : [];
     }).join(" · ");
   }).filter(Boolean);
   return items.length ? `<h3>${e(value.title)}</h3><ul>${items.map(item => "<li>" + item + "</li>").join("")}</ul>` : "";

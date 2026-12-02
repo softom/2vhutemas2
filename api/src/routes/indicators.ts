@@ -107,7 +107,7 @@ export async function readAll(tx: Tx, entityId: number) {
                         'date_end_month', iv.date_end_month, 'date_end_day', iv.date_end_day,
                         'is_approximate', iv.is_approximate, 'is_ongoing', iv.is_ongoing,
                         'rows', case when iv.table_value is not null
-                                     then app.table_rows_json(p.id, iv.table_value) end,
+                                     then app.table_rows_json(p.id, iv.table_value, true) end,
                         'note', iv.note)
                         order by p.sort_order, p.title_ru, iv.sort_order)
                      from app.indicator_values iv
@@ -176,7 +176,7 @@ export async function writeIndicators(tx: Tx, entityId: number, items: Indicator
         await tx`
           insert into app.indicator_values (indicator_id, parameter_id, table_value, note, sort_order)
           values (${indicatorId}, ${parameter.id},
-                  app.table_rows_from_codes(${parameter.id}, ${JSON.stringify(value.rows.map(row=>Object.fromEntries(Object.entries(row).map(([key,cell])=>[key,cell&&typeof cell==='object'&&'code' in cell?(cell as {code:unknown}).code:cell]))))}::jsonb),
+                  app.table_rows_from_codes(${parameter.id}, ${JSON.stringify(value.rows.map(row=>Object.fromEntries(Object.entries(row).map(([key,cell])=>[key,cell&&typeof cell==='object'&&'code' in cell?(cell as {code:unknown}).code:cell&&typeof cell==='object'&&'id' in cell?(cell as {id:unknown}).id:cell]))))}::jsonb),
                   ${value.note ?? null}, ${position})
         `;
         continue;

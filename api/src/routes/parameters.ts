@@ -25,7 +25,7 @@ export const parameterSets = new Hono<AppEnv>();
  * «entity» с назначенной ветвью (Р-85), в интерфейсе — «место». «blocks» —
  * текст записи (Р-86).
  */
-const VALUE_TYPES = ["number", "integer", "text", "color", "pictogram", "boolean", "option", "date", "place", "blocks", "table"];
+const VALUE_TYPES = ["number", "integer", "text", "color", "pictogram", "boolean", "option", "date", "place", "entity", "blocks", "table"];
 
 /** Вид ответа для базы: «место» хранится ответом-записью из ветви «Где». */
 function storedType(type: string | undefined): string | null {
