@@ -215,7 +215,12 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
         matches = {}
         skipped = defaultdict(int)
         calls = 0
-        for finding, meta in latest_findings(findings):
+        incoming = latest_findings(findings)
+        if llm and max_signal_calls is not None:
+            incoming = sorted(incoming, key=lambda row: row[0]["at"], reverse=True)
+            failures = s.setdefault("signal_failures", {})
+            incoming.sort(key=lambda row: failures.get(uid("signal-headline-tags-v2", row[0]["uid"], row[0]["version"]), 0))
+        for finding, meta in incoming:
             if finding["version"] <= s.get("archived_finding_versions", {}).get(finding["uid"], 0):
                 skipped["archived_finding"] += 1
                 continue
@@ -223,7 +228,8 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
             cache = s.setdefault("interpretations", {})
             cache_key = uid("signal-headline-tags-v2", finding["uid"], finding["version"])
             interpretation = cache.get(cache_key)
-            if interpretation is None and llm and (finding["data"]["source_uid"] in pilot.BY_UID or meta.get("category_uid") and
+            selected = s.get("selected_interpretations", {}).get(finding["uid"], {}).get(str(finding["version"]))
+            if not selected and interpretation is None and llm and (finding["data"]["source_uid"] in pilot.BY_UID or meta.get("category_uid") and
                         finding["data"]["source_uid"] == pilot.source_uid(meta.get("approved_channel", ""))):
                 if max_signal_calls is None or calls < max_signal_calls:
                     calls += 1
@@ -235,13 +241,14 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
                             raise
                         interpretation = None
                         skipped["signal_model_error"] += 1
+                        if max_signal_calls is not None:
+                            failures[cache_key] = failures.get(cache_key, 0) + 1
                     else:
                         cache[cache_key] = interpretation
-            if require_llm and interpretation is None:
+            if require_llm and interpretation is None and not selected:
                 if not any(v[-1]["inputs"] == [ref(finding)] for v in s["signals"].values()):
                     skipped["awaiting_signal"] += 1
                     continue
-            selected = s.get("selected_interpretations", {}).get(finding["uid"], {}).get(str(finding["version"]))
             if selected:
                 interpretation = selected["result"]
                 if selected.get("source_channel") and selected.get("category_uid"):

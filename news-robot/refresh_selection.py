@@ -51,7 +51,7 @@ def main():
                 cfg.get("news.llm.api_key_env") or "POLZA_API_KEY",
                 state / "stage2" / "llm" / str(uuid4()), token_limit=300_000,
                 extra=pipeline.llm_extra(cfg))
-    limit = int(os.environ.get("NEWS_SIGNAL_CALLS_PER_RUN", "0"))
+    limit = int(os.environ.get("NEWS_SIGNAL_CALLS_PER_RUN", "5"))
     print(consolidate.run(state / "stage2", state / "findings", state, published, actor,
                           llm=model if model.live else None, require_llm=True, max_signal_calls=limit))
     from robot import signal_relations
