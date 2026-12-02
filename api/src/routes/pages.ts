@@ -1101,7 +1101,7 @@ function materialsHtml(m: Materials | null): string {
 }
 
 function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<typeof citation>, news: NewsExtra | null = null,
-                  materials: Materials | null | undefined = undefined, singleWidget?: { key: string; design: string | null }, layoutPreview = false) {
+                  materials: Materials | null | undefined = undefined, singleWidget?: { key: string; design: string | null; selection?:string }, layoutPreview = false) {
   const e = escapeHtml;
   const parts: string[] = [];
   const editPath = `/entities/${card.id}/edit`;
@@ -1158,7 +1158,7 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
       : null;
     return news ? sameDayHtml(news.sameDay, day) : "";
   }
-  const sections: Record<string, (side?: "left" | "right") => string> = {
+  const sections: Record<string, (side?: "left" | "right", selection?:string) => string> = {
     card_title: () => titleHtml,
     news_navigation: () => news ? newsNavHtml(news.nav) : "",
     news_same_day: sameDay,
@@ -1189,19 +1189,22 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
     },
     // Обоснование связи — наш собственный текст, которого нет в энциклопедиях.
     // Выводим его открыто, рядом со ссылкой, а не прячем в интерфейсе.
-    parameters: (selectedSide) => {
+    parameters: (selectedSide, selection) => {
       const sets = panelSets();
       const order = card.parameterSetOrder ?? [...new Set([
         ...card.values.flatMap(v => v.set_id ? [v.set_id] : []), ...sets.map(s => s.id),
       ])];
       const sides: Record<"left" | "right", string[]> = {left: [], right: []};
       let programShown = false;
-      for (const id of [...order, null]) {
+      const selected = selection === undefined ? [...order,null] : selection === "ALL"
+        ? [...new Set([...order,...card.values.map(v=>v.set_id ?? null),...sets.map(s=>s.id)])]
+        : selection.split(",").filter(Boolean);
+      for (const id of selected) {
         const values = card.values.filter(v => (v.set_id ?? null) === id);
         for (const side of ["left", "right"] as const) {
           const group = values.filter(v => (v.card_side ?? "right") === side);
           // News uses a dedicated published-field list; keep its right-hand metadata below.
-          if (!news || side === "left") {
+          if (selection !== undefined || !news || side === "left") {
             sides[side].push(parameterValuesHtml(group));
             if (group.some(v => v.parameter === "area_program")) {
               sides[side].push(programHtml(card));
@@ -1215,10 +1218,10 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
       // параметров может не быть назван в списке наборов: тогда группа не
       // попала в обход и раздел некуда было показать. Программа — часть
       // записи, поэтому выводим её в своей колонке (27.11.2026).
-      if (!programShown && card.values.some(v => v.parameter === "area_program")) {
+      if (selection === undefined && !programShown && card.values.some(v => v.parameter === "area_program")) {
         sides[programSide].push(programHtml(card));
       }
-      if (news) sides.right.push(sections.indicators());
+      if (selection === undefined && news) sides.right.push(sections.indicators());
       const visibleSides = selectedSide ? [selectedSide] : (["left", "right"] as const);
       return visibleSides.map(side => {
         const html = sides[side].join("");
@@ -1315,6 +1318,7 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
       `</details>`,
     ].join(""),
   };
+  if (singleWidget?.key==="parameters" && singleWidget.selection!==undefined) return sections.parameters(undefined,singleWidget.selection);
   if (singleWidget) return widgetRenderers(card, sections).get(singleWidget.key)?.(card.id, singleWidget.design) ?? "";
   if (card.widgetLayout) {
     let slots = card.widgetLayout.slots.filter(s => !isPageFrame(s.renderer_key));
@@ -1368,6 +1372,8 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
     }
     parts.length = headerStart;
     parts.push(renderCardGrid(slots, slot => {
+      if (slot.renderer_key === "parameters" && slot.display_options?.parameter_sets !== undefined && target(slot) === card.id)
+        return sections.parameters(undefined,slot.display_options.parameter_sets);
       if (splitParameters && slot.renderer_key === "parameters" && target(slot) === card.id) {
         return sections.parameters(slot.column_start === sideColumn ? "right" : "left");
       }
@@ -1488,7 +1494,7 @@ async function selectionCell(slot: SelectionSlot, item: SelectionRecord | null, 
   else if (key === styleQuizKey) html = styleQuizHtml();
   else if (id === null) return null;
   else if (key === "record_compact" && item && id === String(item.id)) html = compactTile(item, index);
-  else html = (await drawDocumentWidget(key, Number(id), slot.design, principal, [])).html;
+  else html = (await drawDocumentWidget(key, Number(id), slot.design, principal, [], slot.display_options?.parameter_sets)).html;
   return html ? { slot_id: slot.id, entity_id: id, html, column: slot.column_start, width: slot.column_span,
     row: slot.row_start - start + 1, height: slot.row_span } : null;
 }
@@ -1549,7 +1555,7 @@ async function documentHtml(card: PublicCard, principal: Principal | null, ances
 }
 
 async function drawDocumentWidget(key: string, entityId: number, design: string | null,
-  principal: Principal | null, ancestors: readonly number[]): Promise<WidgetOutput> {
+  principal: Principal | null, ancestors: readonly number[], selection?:string): Promise<WidgetOutput> {
   // Stop only this text expansion, before fetching the repeated entity.
   if (key === "text" && ancestors.includes(entityId)) return {html:"", title:""};
   const editor = canSeeDrafts(principal);
@@ -1571,7 +1577,7 @@ async function drawDocumentWidget(key: string, entityId: number, design: string 
   } else {
     const body = key === "text" ? await documentHtml(card, principal, ancestors) : "";
     const cite = citation({title: card.title_ru, slug: card.slug, authors: card.authors, year: new Date(card.modified_at).getFullYear()});
-    html = cardBody(card, body, cite, ["parameters", "card_title", "news_navigation", "news_same_day"].includes(key) ? await newsExtra(card) : null, undefined, {key, design});
+    html = cardBody(card, body, cite, ["parameters", "card_title", "news_navigation", "news_same_day"].includes(key) ? await newsExtra(card) : null, undefined, {key, design, selection});
   }
   return {html, title: card.title_ru, reason: editor && !card.is_published ? "Черновик" : undefined};
 }
@@ -1593,7 +1599,7 @@ pages.get("/api/v1/document-widgets/:id/preview", async c => {
   const entityId = Number(c.req.query("entity_id"));
   if (!Number.isSafeInteger(entityId) || entityId <= 0) throw new ApiError("validation_failed", "Выберите запись");
   c.header("cache-control", "private, no-store");
-  const output = await drawDocumentWidget(widget.renderer_key, entityId, design, principal, []);
+  const output = await drawDocumentWidget(widget.renderer_key, entityId, design, principal, [], c.req.query("parameter_sets"));
   if (output.reason === "Недоступна") throw new ApiError("not_found", output.reason);
   return c.json(output);
 });

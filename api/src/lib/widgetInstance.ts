@@ -26,6 +26,7 @@ type Fields = Record<string, Field>;
 export function instanceContract(key: string, designs: string[]) {
   const display_options: Fields = {};
   const call_params: Fields = {};
+  if (key === "parameters") display_options.parameter_sets = {type:"text",default:""};
   if (modelPath(key)) {
     display_options.title = { type: "text", default: "" };
     display_options.caption = { type: "text", default: "" };
@@ -49,6 +50,10 @@ export function instanceOverrides(value: unknown, fields: Fields): string | null
   for (const [name, setting] of Object.entries(value)) {
     const field = Object.hasOwn(fields, name) && fields[name];
     if (field) {
+      if (name === "parameter_sets" && !(typeof setting === "string" && (setting === "" || setting === "ALL" ||
+        setting.split(",").every(id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))))) {
+        throw new ApiError("validation_failed","Выберите наборы параметров из списка");
+      }
       if (field.type === "text" && typeof setting === "string") continue;
       if (field.type === "integer" && typeof setting === "number" && Number.isInteger(setting)
           && setting >= field.min && setting <= field.max) continue;

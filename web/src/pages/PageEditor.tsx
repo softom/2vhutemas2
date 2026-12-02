@@ -156,7 +156,7 @@ function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; type
         first={marks?.layoutId===chosen?marks.first:layout?.first_slot_id} last={marks?.layoutId===chosen?marks.last:layout?.last_slot_id} onSelect={setSelected} onBusy={setBusy} onSave={setLayout} />
       <aside><h2>Выбранный слот</h2>{slot ? <><strong>{slot.widget_name ?? catalog.widgets.find(w=>w.id===slot.widget_id)?.name}</strong>
         <dl><dt>Строка</dt><dd>{slot.row_start}</dd><dt>Колонка</dt><dd>{slot.column_start}</dd>
-        <dt>Ширина</dt><dd>{slot.column_span}</dd><dt>Высота</dt><dd>{slot.row_span}</dd><dt>Порядок чтения</dt><dd>{slot.sort_order}</dd></dl>{layout && <SlotProperties key={slot.id} slot={slot} layout={layout} widget={catalog.widgets.find(w=>w.id===slot.widget_id)} busy={busy} onBusy={setBusy} onSave={setLayout}/>}</>
+        <dt>Ширина</dt><dd>{slot.column_span}</dd><dt>Высота</dt><dd>{slot.row_span}</dd><dt>Порядок чтения</dt><dd>{slot.sort_order}</dd></dl>{layout && <SlotProperties liveTarget={chosen===active?{active_page_id:page.id,active_type_id:typeId || undefined}:undefined} key={slot.id+":"+layout.revision} slot={slot} layout={layout} widget={catalog.widgets.find(w=>w.id===slot.widget_id)} busy={busy} onBusy={setBusy} onSave={setLayout}/>}</>
         : <p>Слот не выбран.</p>}</aside>
     </div>
   </>;
