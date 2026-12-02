@@ -43,20 +43,12 @@ Deno.test("Bad scripts blocked; contrast marked for review", () => {
       .polarity_warning
   ) throw Error("missing warning");
 });
-Deno.test("A theoretical criterion must come from a catalog definition", () => {
-  let blocked = false;
-  try {
-    attributionProposal(
-      {
-        ...raw,
-        fragment_id: 1,
-        discrete_evidence: { basis: "criterion", phrase: "landscape", criterion: "рельеф берега" },
-      },
-      [],
-      src,
-    );
-  } catch (e) {
-    blocked = String(e).includes("критерий");
-  }
-  if (!blocked) throw Error("unverified criterion");
+Deno.test("An unverified style criterion is only a review hypothesis", () => {
+  const proposal = attributionProposal({
+    ...raw,
+    fragment_id: 1,
+    discrete_evidence: { basis: "criterion", phrase: "landscape", criterion: "рельеф берега" },
+  }, [], src);
+  if (!proposal.evidence_warning || proposal.discrete_evidence?.basis !== "interpretation" ||
+      proposal.discrete_evidence.phrase !== quote) throw Error("unverified criterion counted as evidence");
 });
