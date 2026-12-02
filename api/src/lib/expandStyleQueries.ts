@@ -1,9 +1,12 @@
+import {recordAiRequest,type Caller} from "./aiJournal.ts";
 import {config} from "./config.ts";
 import type {SearchIdentity, SearchQuery} from "./researchQueries.ts";
 
-export async function expandStyleQueries(identity:SearchIdentity & {year?:number|string|null}, axes:string[], terms:string[], epochNames:string[]=[]) {
+export async function expandStyleQueries(identity:SearchIdentity & {year?:number|string|null}, axes:string[], terms:string[], epochNames:string[]=[],caller?:Caller) {
   if(!axes.length) throw Error("Не указаны дефицитные оси");
   const model="deepseek/deepseek-v4-pro";
+  const start=Date.now();let raw="",usage,status:"ok"|"error"="error";
+  try{
   const response=await fetch(config.search.baseUrl.replace(/\/$/,"")+"/chat/completions",{
     method:"POST",redirect:"error",signal:AbortSignal.timeout(150000),
     headers:{Authorization:"Bearer "+config.search.apiKey,"Content-Type":"application/json"},
@@ -12,12 +15,14 @@ export async function expandStyleQueries(identity:SearchIdentity & {year?:number
       {role:"user",content:JSON.stringify({identity,axes,epochNames,terms:[...new Set(terms)].slice(0,50)})}
     ]})
   });
+  raw=await response.text();
   if(!response.ok)throw Error("Расширение запросов: HTTP "+response.status);
-  const data=await response.json();
+  const data=JSON.parse(raw);usage=data.usage;
   
   let items:unknown;
   try { items=JSON.parse(data.choices?.[0]?.message?.content||"{}").queries; } catch { items=[]; }
-  return {queries:completeStyleQueries(identity,axes,items),model,usage:data.usage};
+  const queries=completeStyleQueries(identity,axes,items);status="ok";return {queries,model,usage};
+  }finally{if(caller)recordAiRequest({caller,purpose:"search_answer",model,status,usage,durationMs:Date.now()-start,output:raw,error:status==="error"?"Расширение запросов не завершено":null});}
 }
 
 const topics:Record<string,[string,string]>={
@@ -36,9 +41,11 @@ export function completeStyleQueries(identity:SearchIdentity, axes:string[], ite
     candidates.push({axis,plan:{query,title,language,searchType:language==="ru"?"SEARCH_TYPE_RU":"SEARCH_TYPE_COM"}});
   }
   for(const q of Array.isArray(items)?items:[]){
-    if(!q||!names.includes(q.title)||!axes.includes(q.axis)||typeof q.language!=="string"||
-       !/^[a-z]{2,3}$/.test(q.language)||typeof q.suffix!=="string"||!q.suffix.trim()||q.suffix.length>240)continue;
-    add(q.axis,q.title,q.language,q.suffix);
+    const title=names.find(n=>typeof q?.title==="string"&&n?.trim().toLowerCase().replace(/\s+/g," ")===q.title.trim().toLowerCase().replace(/\s+/g," "));
+    const language=String(q?.language||"").trim().toLowerCase().split("-")[0];
+    if(!q||!title||!axes.includes(q.axis)||typeof q.language!=="string"||
+       !/^[a-z]{2,3}$/.test(language)||typeof q.suffix!=="string"||!q.suffix.trim()||q.suffix.length>240)continue;
+    add(q.axis,title,language,q.suffix);
   }
   const title=identity.title_en||identity.title_ru;
   const ru=/[А-Яа-яЁё]/.test(title);

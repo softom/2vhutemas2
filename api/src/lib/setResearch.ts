@@ -1,6 +1,6 @@
 import {dateEvidenceIssue} from "./dateEvidence.ts";
 import {domainRegistry,recordDomainHits} from "./sourceAuthority.ts";
-import {criticalSource,firstStyleSources} from './styleSourceQuota.ts';
+import {criticalSource,firstStyleSources,rankedStyleSources} from './styleSourceQuota.ts';
 import {expandStyleQueries} from './expandStyleQueries.ts';
 import {combinedStyleCoverage} from './publishedStyleCoverage.ts';
 import {canonicalZones} from './attributionZones.ts';
@@ -84,12 +84,11 @@ export async function gather(identity:SearchIdentity|string,set:Row,previous:Row
   const proposals=priorResult?.task_id===set.task.id?priorResult?.proposals||[]:[];
   const axes=priorResult?.target_axes??combinedStyleCoverage(undefined,proposals,previous,set.task).deficient_axes;
   if(!axes.length)return {sources:rows,warnings:['Пороги достигнуты по всем четырём осям.']};
-  const start=Date.now();
+
   if(priorResult?.frozen_queries?.length)queries=priorResult.frozen_queries;
   else {
    const epochNames=axes.includes('art_epochs')?(await classificationCatalog(sql,false)).filter(c=>c.axis==='art_epochs').map(c=>[c.title_ru,c.title_en].filter(Boolean).join(' / ')):[];
-   const expanded=await expandStyleQueries(name,axes,proposals.map((p:Row)=>p.title).filter(Boolean),epochNames);
-  recordAiRequest({caller,model:expanded.model,purpose:'search_answer',status:'ok',usage:expanded.usage,durationMs:Date.now()-start,output:JSON.stringify({kind:'style-query-expansion',axes,queries:expanded.queries})});
+   const expanded=await expandStyleQueries(name,axes,proposals.map((p:Row)=>p.title).filter(Boolean),epochNames,caller);
   queries=expanded.queries;await priorResult?.save_queries?.(queries);
   }
  }
@@ -114,11 +113,8 @@ export async function gather(identity:SearchIdentity|string,set:Row,previous:Row
   }
  }
  const names=[name.title_ru,name.title_en||"",name.title_original||"",...name.aliases||[]];
- const matches=objectNameMatcher(names);
- // Rank the joint search results before spending the 25 download slots.
- const ranked=supplement?candidates.map(row=>({row,match:matches(row.source_title||'')?2:Number(matches([row.source_excerpt,row.source_url].join(' ')))}))
-  .sort((a,b)=>Number(b.match)-Number(a.match)).slice(0,25).map(item=>item.row):candidates;
- const selected=initial?firstStyleSources(candidates,existing,names):ranked;
+ const selected=initial?firstStyleSources(candidates,existing,names,set.task.domainRegistry):
+  supplement?rankedStyleSources(candidates,names,set.task.domainRegistry).slice(0,25):candidates;
  rows.push(...selected);
  if(initial)warnings.push(`Первый сбор: источников ${existing.length+selected.length}, критики и OpenAlex ${[...existing,...selected].filter(criticalSource).length}; зарезервировано 18 мест из 50.`);
  for(const row of rows)if(isExcludedResearchRow(row))row.source_status=SELF_SOURCE_STATUS;

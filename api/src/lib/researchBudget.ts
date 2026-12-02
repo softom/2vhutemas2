@@ -26,8 +26,13 @@ export function objectNameMatcher(names:string[]){
  };
 }
 export function competingOffice(source:any,authors:string[]):string|undefined{
- if(!authors.length||!source.source_text)return;
+ if(!authors.length)return;
  const title=source.source_title||'';
+ const address=String(source.source_url||"").split(/[?#]/)[0].replace(/[-_/]/g," ");
+ if(/competition (?:entry|proposal)|\bproposal\b|shortlist|competition.{0,80} by /i.test(title+" "+address)){
+  const page=" "+nameKey([title,address,source.source_excerpt,source.source_text].join(" "))+" ";
+  if(!authors.some(a=>nameKey(a).split(" ").some(w=>w.length>=3&&!["architecture","architects","studio","partners"].includes(w)&&page.includes(" "+w+" "))))return "конкурсная заявка без автора объекта";
+ }
  const brand=title.split(/\s+[—–|-]\s+|\s*\|\s*/u).find((s:string)=>
   /^(?:[\p{Lu}][\p{L}.'’&-]*\s+){1,5}(?:Architecture|Architects|Studio)$/u.test(s.trim())||
   /^Studio\s+[\p{Lu}][\p{L}.'’&-]+(?:\s+[\p{Lu}][\p{L}.'’&-]+)*$/u.test(s.trim()));

@@ -121,7 +121,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
       let batch: Row[];
       if (round === 1) {
         const seen = new Set(cycle.seen);
-        batch = firstStyleSources(eligible().filter((s) => !seen.has(s.source_uid)), [], names());
+        batch = firstStyleSources(eligible().filter((s) => !seen.has(s.source_uid)), [], names(),set.task.domainRegistry);
       } else {
         const coverage=combinedStyleCoverage(o.published,proposals,sources,set.task);
         const targets=coverage.deficient_axes;

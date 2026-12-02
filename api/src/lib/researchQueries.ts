@@ -35,5 +35,15 @@ export function researchQueries(identity:SearchIdentity,set:{title_ru:string;cod
  for(const language of new Set(out.map(q=>q.language)))prioritized.push(out.find(q=>q.language===language)!);
  const unique=new Map<string,SearchQuery>();
  for(const q of [...prioritized,...out])if(!unique.has(q.query))unique.set(q.query,q);
+ const items=[...unique.values()];
+ if(identity.title_en && !/[А-Яа-яЁё]/.test(identity.title_en)){
+  const en=identity.title_en.trim();
+  const added=["architectural criticism review","style typology essay",[identity.architect,"criticism"].filter(Boolean).join(" "),"architecture critical reception","architect interview"].map(s=>({title:en,query:en+" "+s,language:"en",searchType:"SEARCH_TYPE_COM" as const}));
+  const english=[...new Map([...added,...items.filter(q=>q.language==="en")].map(q=>[q.query,q])).values()];
+  const others=items.filter(q=>q.language!=="en");
+  const mixed:SearchQuery[]=[];
+  while(others.length||english.length){if(others.length)mixed.push(others.shift()!);if(english.length)mixed.push(english.shift()!);}
+  return mixed.slice(0,presets[depth].queries);
+ }
  return [...unique.values()].slice(0,presets[depth].queries);
 }

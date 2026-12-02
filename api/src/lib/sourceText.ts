@@ -82,6 +82,9 @@ export function extractPage(bytes:Uint8Array,type:string,url:string){
  else{
   const {document}=parseHTML(html) as any;Object.defineProperty(document,'documentURI',{value:url});Object.defineProperty(document,'baseURI',{value:url});
   language=document.documentElement.lang||'';title=document.title||'';author=document.querySelector('meta[name="author"]')?.getAttribute('content')||'';
+  for(const node of document.querySelectorAll('p,div,section,article,li,td,h1,h2,h3,h4,br,span,a,strong,em,b,i')){
+   node.before(document.createTextNode(' '));node.after(document.createTextNode(' '));
+  }
   try{const clone=document.cloneNode(true);Object.defineProperty(clone,'documentURI',{value:url});Object.defineProperty(clone,'baseURI',{value:url});const article=new Readability(clone as any,{charThreshold:300,maxElemsToParse:40000}).parse();if(article?.textContent&&article.textContent.trim().length>=300){text=tidy(article.textContent);title=article.title||title;author=article.byline||author;method='readability';}}catch{/* DOM fallback below; no external service. */}
   if(!text){for(const n of document.querySelectorAll('script,style,noscript,nav,footer,header,aside,form,iframe,svg'))n.remove();const root=document.querySelector('article,main,[role="main"]');if(!root)throw new Error('Не удалось выделить основной текст');text=tidy(Array.from(root.querySelectorAll('h1,h2,h3,p,li,td')).map((n:any)=>n.textContent||'').join('\n\n'));method='semantic-html';}
  }

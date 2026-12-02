@@ -1,8 +1,7 @@
 import { objectNameMatcher } from "./researchBudget.ts";
 type Source = Record<string, any>;
 export function usableAlias(name:string) {
-  const repeated=name.trim().match(/^(.{4,}?)\p{Script=Han}+\1$/iu);
-  return !repeated;
+  return !/(?:[\p{Script=Latin}\p{Script=Cyrillic}][\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]|[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}][\p{Script=Latin}\p{Script=Cyrillic}])/u.test(name);
 }
 export function discoverAliases(sources: Source[], names: string[]) {
   const words = (s: string) =>
