@@ -31,6 +31,15 @@ async function findingVersion(uid:string, version:number):Promise<Item|null> {
     return {...record,title:meta.title || record.data.url};
   } catch(e){if(e instanceof Deno.errors.NotFound)return null;throw e;}
 }
+function signalStripe(rawColor:string, interest:number|null, method:string|null, category?:string){
+    const color=/^#[0-9a-f]{6}$/i.test(rawColor)?rawColor:"#5a5047";
+    const channels=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    const ink=0.2126*channels[0]+0.7152*channels[1]+0.0722*channels[2]>0.179?"#000":"#fff";
+    const priority=interest===null?"без оценки":interest+"/100";
+    const label=method==="llm"?"LLM":method==="rules"?"Правило":"Метод неизвестен";
+    return '<div style="background:'+color+';color:'+ink+';writing-mode:vertical-rl;text-align:start;padding:.65rem .25rem;font-weight:700">'+
+      (category?esc(category)+' · ':"")+label+' · Приоритет · '+priority+'</div>';
+}
 async function signalSelection(state:Record<string,any>, ids:string[], params:URLSearchParams) {
   const scope=await read(base+"/state/source-scope.json") as {sources:Source[]};
   const sources=new Map(scope.sources.map(s=>[s.uid,s.title]));
@@ -134,12 +143,7 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     const input=signal.inputs?.[0];
     const saved=input && state.selected_interpretations?.[input.uid]?.[String(input.version)];
     const translation=saved?.result?.translation_text ? '<details><summary>Перевод Находки</summary><h4>'+esc(saved.result.translation_title)+'</h4><p style="white-space:pre-wrap">'+esc(saved.result.translation_text)+'</p></details>' : "";
-    const rawColor=colors.get(signal.data.category_uid)||"";
-    const color=/^#[0-9a-f]{6}$/i.test(rawColor)?rawColor:"#5a5047";
-    const channels=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
-    const ink=0.2126*channels[0]+0.7152*channels[1]+0.0722*channels[2]>0.179?"#000":"#fff";
-    const priority=signal.interest===null?"без оценки":signal.interest+"/100";
-    return '<article id="signal-'+esc(signal.uid)+'" style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem"><div style="background:'+color+';color:'+ink+';writing-mode:vertical-rl;text-align:start;padding:.65rem .25rem;font-weight:700">'+(method==="llm"?"LLM":method==="rules"?"Правило":"Метод неизвестен")+' · Приоритет · '+priority+'</div><div><p>Поступил '+time(signal.received)+" МСК</p>"+(method==="rules"?"<p>Заголовок из Находки</p>":"<p>Что произошло</p>")+"<h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
+    return '<article id="signal-'+esc(signal.uid)+'" style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem">'+signalStripe(colors.get(signal.data.category_uid)||"",signal.interest,method)+'<div><p>Поступил '+time(signal.received)+" МСК</p>"+(method==="rules"?"<p>Заголовок из Находки</p>":"<p>Что произошло</p>")+"<h3>"+esc(signal.data.event)+"</h3><p>Категория: "+esc(names.get(signal.data.category_uid)||signal.data.category_uid)+
       " · "+(signal.tier?"Tier "+signal.tier:"Tier не определён")+ " · "+(method==="llm"?"Извлечено через LLM":method==="rules"?"Извлечено по правилам":"Способ извлечения не записан")+"</p>"+
       (signal.data.synopsis?"<p><strong>"+(saved?.editorial_synopsis?"Редакторский синопсис":"Синопсис")+"</strong> · "+esc(signal.data.synopsis)+"</p>":"")+
       (keywords(signal).length?"<p>Ключевые слова: "+keywords(signal).map(esc).join(", ")+"</p>":"")+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+translation+"</div></article>";
@@ -271,6 +275,7 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
       const owner=new Map<string,string>();
       for(const key of keys)for(const id of state.active[key])owner.set(id,key);
       const selection=await signalSelection(state,[...owner.keys()],params);
+      const selectedSignals=new Map(selection.signals.map(s=>[s.uid,s]));
       const members:Record<string,string[]>={};
       const stories:string[]=[];
       for(const signal of selection.signals){
@@ -302,6 +307,11 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         const sections=await Promise.all(members[k].map(async (id:string)=>{
           const r=state.relations?.[id], signal=state.signals[id]?.at(-1);
           if(!signal)return "";
+          const ev=state.evidence?.[id];
+          const method=ev?.extraction_method || (ev?(ev.quote?"llm":"rules"):null);
+          const category=signal.data.category_uid;
+          const stripe=signalStripe(selection.colors.get(category)||"",selectedSignals.get(id)?.interest??null,method,selection.names.get(category)||"Категория не указана");
+          const section=(html:string)=>'<section style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem;margin-block:.75rem">'+stripe+'<div>'+html+'</div></section>';
           const heading='<a href="'+signalUrl(id)+'">'+esc(signal.data.event)+'</a>';
           const intro=(members[k].length>1 || title!==signal.data.event?'<h4>Сигнал · '+heading+'</h4>':'')+
             (signal.data.synopsis?'<p>'+esc(signal.data.synopsis)+'</p>':'');
@@ -309,7 +319,7 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           const links=await Promise.all((signal.inputs||[]).map(async (ref:{uid:string;version:number})=>{
             const f=await loadFinding(ref);
             const address=f?.data?.url;
-            const source=typeof address==="string" && /^https?:\/\//i.test(address)?'<a href="'+esc(address)+'">'+esc(f.title)+'</a> · ':"";
+            const source=f && typeof address==="string" && /^https?:\/\//i.test(address)?'<a href="'+esc(address)+'">'+esc(f.title)+'</a> · ':"";
             return source+'<a href="/robot/pipeline/findings?uid='+encodeURIComponent(ref.uid)+'&amp;version='+Number(ref.version)+'">Находка, версия '+Number(ref.version)+'</a>';
           }));
           const edge=state.source_edges?.[id];
@@ -317,7 +327,7 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
             links.push('<a href="'+esc(edge.url)+'">Проверенная публикация · '+esc(edge.source||new URL(edge.url).hostname)+'</a>');
           }
           const attached=intro+(links.length?'<p><strong>Материалы сигнала</strong></p><ul>'+links.map(x=>'<li>'+x+'</li>').join("")+'</ul>':'');
-          if(!r || r.version!==signal.version)return attached;
+          if(!r || r.version!==signal.version)return section(attached);
           const candidates=new Map<string,{uid:string;title:string;kind:string;href:string;words:string[];score?:number}>();
           for(const method of ["keywords","vector"]){
             const hits=[...r.signals[method].map((v:any)=>({...v,kind:"Сигнал"})),
@@ -327,13 +337,13 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
               const slug=slugs.get(String(hit.uid));
               const href=hit.kind==="Сигнал"?signalUrl(hit.uid):slug?"/entities/"+encodeURIComponent(slug):"";
               if(!href)continue;
-              const item=candidates.get(key)??{uid:String(hit.uid),title:hit.title,kind:hit.kind,href,words:[]};
+              const item:{uid:string;title:string;kind:string;href:string;words:string[];score?:number}=candidates.get(key)??{uid:String(hit.uid),title:hit.title,kind:hit.kind,href,words:[]};
               if(method==="keywords")item.words=hit.words||hit.keywords||[];
               else item.score=Number(hit.score);
               candidates.set(key,item);
             }
           }
-          if(!candidates.size)return attached;
+          if(!candidates.size)return section(attached);
           const counts=[0,0,0];
           const cards=await Promise.all(Array.from(candidates.values()).sort((a,b)=>points(b)-points(a)||a.title.localeCompare(b.title,"ru")).map(async v=>{
             const method=v.words.length?(Number.isFinite(v.score)?2:0):1;
@@ -346,8 +356,8 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
             (v.words.length?'<div>Ключевые слова · '+v.words.map(esc).join(", ")+'</div>':'')+
             (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>':'')+'</li>';
           }));
-          return attached+'<details style="margin-top:.65rem"><summary>Найденные связи ('+candidates.size+')'+(sourceDomains.length?' · '+esc(sourceDomains.join(', ')):'')+'<small style="display:block">'+counts.map((n,i)=>n?['Только ключ','Только вектор','Ключ и вектор'][i]+' · '+n:'').filter(Boolean).join(' / ')+'</small></summary>'+
-            '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards.join('')+'</ul></details>';
+          return section(attached+'<details style="margin-top:.65rem"><summary>Найденные связи ('+candidates.size+')'+(sourceDomains.length?' · '+esc(sourceDomains.join(', ')):'')+'<small style="display:block">'+counts.map((n,i)=>n?['Только ключ','Только вектор','Ключ и вектор'][i]+' · '+n:'').filter(Boolean).join(' / ')+'</small></summary>'+
+            '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards.join('')+'</ul></details>');
         }));
         const single=members[k].length===1 && state.signals[members[k][0]]?.at(-1)?.data.event===title;
         return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
