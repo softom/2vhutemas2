@@ -47,8 +47,11 @@ OLD_HEIGHT_MOBILE = 679
 # названий ушёл из раскладки — на широком слоте 571 px (было 558), на узком
 # слот подписи уходят под диаграмму списком: 770 px (было 475). Планка —
 # страховка от расползания, а не цель.
-MAX_DESKTOP = 620
-MAX_MOBILE = 820
+# Решение пользователя 02.12.2026: ось методов показывает все десять вершин
+# реестра, а не только найденные в связях, — сводка стала выше на 36 px
+# (широкий слот) и на 64 px (узкий): в рельсах подписи десяти вершин.
+MAX_DESKTOP = 700
+MAX_MOBILE = 900
 # После правки 28.11.2026 направление — список плашек: колец два (методы и
 # признаки), секторов 6 + 4, пунктов легенды 6. Слои признаков — все пять
 # физических слоёв реестра, включая пустые (решение пользователя 29.11.2026:
@@ -223,6 +226,12 @@ async def measure(page, width: int) -> dict:
                     valign: n.dataset.valign,
                     axis: n.closest('.style-chart')?.dataset.axis ?? '',
                     align: cs.textAlign,
+                    // Плотная раскладка (ось методов — десять вершин): подписи
+                    // идут рельсами по сторонам схемы, а не у вершин.
+                    dense: stage.classList.contains('style-radar-stage--dense'),
+                    svgLeft: Math.round(rb.left),
+                    svgRight: Math.round(rb.right),
+                    svgCenter: Math.round(rb.left + rb.width / 2),
                     ax: Math.round(sb.left + parseFloat(cs.left)),
                     ay: Math.round(sb.top + parseFloat(cs.top)),
                     vx: Math.round(rb.left + rb.width * (0.5 + dx)),
@@ -466,7 +475,9 @@ async def check_hint_scroll(page, label: str) -> list[str]:
     await page.evaluate("() => { document.body.style.paddingBottom = '2000px'; window.scrollTo(0, 0); }")
     await page.wait_for_timeout(120)
     await page.mouse.move(4, 4)
-    await page.wait_for_timeout(120)
+    # Подсказка дожидается уходящей мыши (пауза 900 мс): проверка начинается
+    # с чистого состояния, иначе плашка предыдущего шага закрыла бы новую.
+    await page.wait_for_timeout(1000)
     await page.hover(".style-plate-link")
     await page.wait_for_timeout(400)
     box = await page.evaluate("""() => {
@@ -746,6 +757,28 @@ async def main() -> int:
                     )
                 if not info["compact"]:
                     for spot in info["nodeSpots"]:
+                        if spot["dense"]:
+                            # Плотная раскладка: подписи стоят рельсами по
+                            # сторонам схемы — справа от диаграммы, слева от неё
+                            # или по центру над ней и под ней.
+                            if spot["anchor"] == "start" and spot["l"] < spot["svgRight"] - 2:
+                                problems.append(
+                                    f"{label}: подпись {spot['key']} не справа от схемы — "
+                                    f"{spot['l']} против {spot['svgRight']}"
+                                )
+                            if spot["anchor"] == "end" and spot["r"] > spot["svgLeft"] + 2:
+                                problems.append(
+                                    f"{label}: подпись {spot['key']} не слева от схемы — "
+                                    f"{spot['r']} против {spot['svgLeft']}"
+                                )
+                            if spot["anchor"] == "middle" and abs(
+                                spot["centerX"] - spot["svgCenter"]
+                            ) > 2:
+                                problems.append(
+                                    f"{label}: подпись {spot['key']} не по центру схемы — "
+                                    f"{spot['centerX']} против {spot['svgCenter']}"
+                                )
+                            continue
                         if spot["valign"] == "bottom":
                             # Верхняя подпись стоит на линии заголовка оси и не
                             # наезжает на вершину (эталон 29.11.2026).
@@ -773,7 +806,10 @@ async def main() -> int:
                     # оси: обе начинаются от верха секции на одном отступе.
                     titles = {t["axis"]: t for t in info["titleSpots"]}
                     for spot in info["nodeSpots"]:
-                        if spot["valign"] != "bottom":
+                        # Верхняя подпись — та, что стоит над диаграммой: в
+                        # обычной раскладке это узел над вершиной, в плотной —
+                        # верхний ряд рельсы.
+                        if spot["valign"] != "bottom" or spot["anchor"] != "middle":
                             continue
                         title = titles.get(spot["axis"])
                         if not title:
@@ -812,8 +848,12 @@ async def main() -> int:
                                     else:
                                         continue
                                     break
-                    # Диаграмма смещена вправо от середины ячейки (центр около 54%).
-                    if info["radarShift"] is None or not (2 <= info["radarShift"] <= 6):
+                    # Диаграмма смещена вправо от середины ячейки (центр около
+                    # 54%) — а в плотной раскладке она в центре: подписи идут
+                    # с двух сторон, и места справа от диаграммы для них нет.
+                    dense = any(spot["dense"] for spot in info["nodeSpots"])
+                    low, high = (-1, 1) if dense else (2, 6)
+                    if info["radarShift"] is None or not (low <= info["radarShift"] <= high):
                         problems.append(f"{label}: радар не смещён вправо — {info['radarShift']}")
                 # Заголовок оси — в левом верхнем углу секции.
                 for spot in info["titleSpots"]:

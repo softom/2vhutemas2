@@ -4,6 +4,7 @@ import { conceptIconSvg } from "./conceptIcons.ts";
 import type { ConceptAxis } from "./conceptIcons.ts";
 import { donutSvg, radarSvg, radarNodeSpots, chartRadarIconSvg, chartRingIconSvg, type ChartSegment, type RadarAxis, type RadarNodeSpot } from "./widgetCharts.ts";
 import { OTHER_TRAITS_LAYER, TRAIT_LAYERS, traitLayerOf, type TraitLayer } from "./traitLayers.ts";
+import { METHOD_CONCEPTS } from "./methodRegistry.ts";
 import { widgetHead } from "./widgetChrome.ts";
 import type { PublicRelationSet } from "./publicRelationSets.ts";
 import type { PublicCard } from "./publicCard.ts";
@@ -84,6 +85,80 @@ interface AxisSummary {
 }
 
 /**
+ * Понятие оси в общем виде: данные понятия и голоса карточки.
+ *
+ * У эпохи и направления понятие приходит из связей карточки, а у методов —
+ * ещё и из реестра оси: метод, которого в связях нет, всё равно вершина, с
+ * нулевым голосом (решение пользователя 02.12.2026; правило 10 стандарта
+ * «Вх²»: категории с нулём не прячутся).
+ */
+interface AxisConceptView {
+  /** UID понятия. */
+  uid: number;
+  /** Слаг понятия — адрес его страницы. */
+  slug: string;
+  /** Название понятия. */
+  title: string;
+  /** Ключ знака понятия. */
+  icon: string;
+  /** Цвет понятия из данных (HEX). Пусто — цвет оси. */
+  color: string;
+  /** Источники за понятие. */
+  sources: Set<number>;
+  /** Источники против понятия. */
+  objections: Set<number>;
+  /** Есть ли связь карточки с этим понятием. */
+  linked: boolean;
+}
+
+/** Понятие из связей карточки — в общем виде. */
+function conceptView(concept: AxisConcept): AxisConceptView {
+  return {
+    uid: concept.link.other_id,
+    slug: concept.link.other_slug,
+    title: concept.link.other_title,
+    icon: concept.link.concept_icon ?? "",
+    color: conceptColor(concept.link.concept_color),
+    sources: concept.sources,
+    objections: concept.objections,
+    linked: true,
+  };
+}
+
+/**
+ * Понятия оси методов: сначала реестр, потом — всё, что нашлось в связях.
+ *
+ * Реестр задаёт состав оси: десять методов, и все десять — вершины радара,
+ * даже если в карточке они не упомянуты (решение пользователя 02.12.2026:
+ * «выводим все вершины в круговой диаграмме»). Понятие вне реестра
+ * дописывается следом — кольцо и радар не теряют ни одного найденного метода.
+ */
+function methodViews(concepts: AxisConcept[]): AxisConceptView[] {
+  const linked = new Map(concepts.map((c) => [c.link.other_id, c]));
+  const views: AxisConceptView[] = [];
+  const known = new Set<number>();
+  for (const method of METHOD_CONCEPTS) {
+    const concept = linked.get(method.uid);
+    known.add(method.uid);
+    views.push({
+      uid: method.uid,
+      slug: concept?.link.other_slug || method.slug,
+      title: concept?.link.other_title || method.title,
+      icon: concept?.link.concept_icon || method.icon,
+      color: conceptColor(concept?.link.concept_color) || method.color,
+      sources: concept?.sources ?? new Set<number>(),
+      objections: concept?.objections ?? new Set<number>(),
+      linked: Boolean(concept),
+    });
+  }
+  for (const concept of concepts) {
+    if (known.has(concept.link.other_id)) continue;
+    views.push(conceptView(concept));
+  }
+  return views;
+}
+
+/**
  * Сводка по осям (Р2.2–Р2.5): понятие — один чип на ось, сколько бы зон и
  * ролей оно ни встречало; голос считается по уникальным источникам, а
  * знаменатель — сумма голосов понятий оси. Отрицание в знаменатель не
@@ -138,16 +213,22 @@ function plural(count: number, one: string, few: string, many: string): string {
   return many;
 }
 
+/** Знак понятия в общем виде: свой ключ — свой знак, цвет — из данных (Р25). */
+function viewMark(concept: AxisConceptView, axis: ConceptAxis, size = 16): string {
+  const style = concept.color ? ` style="--concept-color:${concept.color}"` : "";
+  return `<span class="style-concept"${style}>${conceptIconSvg(concept.icon, axis, { size })}</span>`;
+}
+
 /** Ключ пары «сектор ↔ легенда» для понятия. */
-function conceptKey(concept: AxisConcept): string {
-  return `concept-${concept.link.other_id}`;
+function conceptKey(concept: AxisConceptView): string {
+  return `concept-${concept.uid}`;
 }
 
 /**
  * Маркер оспаривания: штриховка, а не цвет понятия (Р2.5). Цвет сектора
  * сохраняется — оспаривание видно по наклонной штриховке поверх.
  */
-function objectionMark(concept: AxisConcept): string {
+function objectionMark(concept: { objections: Set<number> }): string {
   if (!concept.objections.size) return "";
   return `<span class="style-objection-mark" role="img" aria-label="Оспаривается: ${
     concept.objections.size
@@ -171,8 +252,8 @@ function hintIds(prefix: string): HintIds {
  * первичном HTML нет — они приходят по требованию (Р22), поэтому в разметке
  * лежит только адрес.
  */
-function conceptHintAttrs(concept: AxisConcept, axis: ConceptAxis, hintId: string): string {
-  return ` data-style-concept="${e(String(concept.link.other_id))}" data-style-axis="${e(axis)}" data-style-hint-id="${e(hintId)}"`;
+function conceptHintAttrs(uid: number, axis: ConceptAxis, hintId: string): string {
+  return ` data-style-concept="${e(String(uid))}" data-style-axis="${e(axis)}" data-style-hint-id="${e(hintId)}"`;
 }
 
 /** Плашка понятия: знак, название, доля. Прямоугольная, со скруглением Вх². */
@@ -187,21 +268,20 @@ function plateHtml(concept: AxisConcept, total: number, axis: ConceptAxis, ids: 
     concept.objections.size ? ' data-objected="true"' : ""
   }>${conceptMark(concept.link, axis)}<a class="style-plate-link" href="${
     e(entityPath(concept.link.other_slug))
-  }"${conceptHintAttrs(concept, axis, ids("plate"))}>${e(concept.link.other_title)}</a>${
+  }"${conceptHintAttrs(concept.link.other_id, axis, ids("plate"))}>${e(concept.link.other_title)}</a>${
     share_markup
   }${objectionMark(concept)}</span>`;
 }
 
 /** Пункт легенды кольца: знак, ссылка, доля. */
-function legendHtml(concept: AxisConcept, total: number, axis: ConceptAxis, ids: HintIds): string {
-  const color = conceptColor(concept.link.concept_color);
-  const style = color ? ` style="--concept-color:${color}"` : "";
+function legendHtml(concept: AxisConceptView, total: number, axis: ConceptAxis, ids: HintIds): string {
+  const style = concept.color ? ` style="--concept-color:${concept.color}"` : "";
   const supported = concept.sources.size > 0;
   return `<li class="style-legend-item" data-chart-key="${
     e(conceptKey(concept))
-  }"${style}>${conceptMark(concept.link, axis, 14)}<a class="style-legend-link" href="${
-    e(entityPath(concept.link.other_slug))
-  }"${conceptHintAttrs(concept, axis, ids("legend"))}>${e(concept.link.other_title)}</a>${
+  }"${style}>${viewMark(concept, axis, 14)}<a class="style-legend-link" href="${
+    e(entityPath(concept.slug))
+  }"${conceptHintAttrs(concept.uid, axis, ids("legend"))}>${e(concept.title)}</a>${
     supported ? `<span class="style-legend-share">${shareText(concept.sources.size, total)}%</span>` : ""
   }${objectionMark(concept)}</li>`;
 }
@@ -215,11 +295,11 @@ function objectionRows(concepts: AxisConcept[], axis: ConceptAxis, ids: HintIds)
   if (!rows.length) return "";
   return `<ul class="style-objections">${
     rows.map((c) =>
-      `<li class="style-objection-row" data-chart-key="${e(conceptKey(c))}">${
+      `<li class="style-objection-row" data-chart-key="${e(conceptKey(conceptView(c)))}">${
         conceptMark(c.link, axis, 14)
       }<a class="style-legend-link" href="${
         e(entityPath(c.link.other_slug))
-      }"${conceptHintAttrs(c, axis, ids("obj"))}>${e(c.link.other_title)}</a><span class="style-objection-count">Оспаривается: ${
+      }"${conceptHintAttrs(c.link.other_id, axis, ids("obj"))}>${e(c.link.other_title)}</a><span class="style-objection-count">Оспаривается: ${
         c.objections.size
       } ист.</span></li>`
     ).join("")
@@ -227,14 +307,14 @@ function objectionRows(concepts: AxisConcept[], axis: ConceptAxis, ids: HintIds)
 }
 
 /** Секторы кольца понятий: честная доля по уникальным источникам оси. */
-function conceptSegments(concepts: AxisConcept[], total: number): ChartSegment[] {
+function conceptSegments(concepts: AxisConceptView[], total: number): ChartSegment[] {
   return concepts.filter((c) => c.sources.size > 0).map((c) => ({
     key: conceptKey(c),
     value: c.sources.size,
-    title: `${c.link.other_title} — ${shareText(c.sources.size, total)}% · ${c.sources.size} ист.`,
-    color: conceptColor(c.link.concept_color),
+    title: `${c.title} — ${shareText(c.sources.size, total)}% · ${c.sources.size} ист.`,
+    color: c.color,
     objected: c.objections.size > 0,
-    conceptId: c.link.other_id,
+    conceptId: c.uid,
   }));
 }
 
@@ -260,14 +340,14 @@ function stylesRow(concepts: AxisConcept[], total: number, ids: HintIds): string
  * это видно по подписи (решение пользователя 29.11.2026: категории с нулём
  * не прячем).
  */
-function methodTitle(concept: AxisConcept, total: number): string {
+function methodTitle(concept: AxisConceptView, total: number): string {
   const share = `${shareText(concept.sources.size, total)}%`;
   if (concept.sources.size > 0) {
-    return `${concept.link.other_title} — ${share} · ${concept.sources.size} ист.`;
+    return `${concept.title} — ${share} · ${concept.sources.size} ист.`;
   }
   return concept.objections.size > 0
-    ? `${concept.link.other_title} — ${share} · оспаривается (${concept.objections.size} ист.)`
-    : `${concept.link.other_title} — ${share}`;
+    ? `${concept.title} — ${share} · оспаривается (${concept.objections.size} ист.)`
+    : `${concept.title} — ${share}`;
 }
 
 /**
@@ -294,15 +374,21 @@ function nodeName(title: string): string {
  * в цвете понятия из данных; понятие без положительной поддержки подписано
  * нулём и оспариванием (Р2.5): нулевую категорию не прячем (решение
  * пользователя 29.11.2026).
+ *
+ * Узел понятия из реестра, которого нет в связях карточки, подсказки не
+ * несёт: свидетельств у него нет, и плашка была бы пустой (Р22).
+ *
+ * `place` — место узла в плотной раскладке: колонка и ряд сетки подписей
+ * (пусто — узел стоит у вершины, как раньше).
  */
 function methodNode(
-  concept: AxisConcept,
+  concept: AxisConceptView,
   total: number,
   spot: RadarNodeSpot,
   axis: ConceptAxis,
   ids: HintIds,
+  place = "",
 ): string {
-  const color = conceptColor(concept.link.concept_color);
   const supported = concept.sources.size > 0;
   const value = supported
     ? `<span class="style-radar-value">${shareText(concept.sources.size, total)}%</span>`
@@ -311,15 +397,73 @@ function methodNode(
         ? `<span class="style-radar-objection"> · оспаривается (${concept.objections.size} ист.)</span>`
         : ""
     }`;
-  const name = nodeName(concept.link.other_title);
+  const name = nodeName(concept.title);
   const body = supported ? `${name} ${value}` : `${name}<br>${value}`;
+  const hint = concept.linked ? conceptHintAttrs(concept.uid, axis, ids("method")) : "";
   return `<div class="style-radar-node" data-chart-key="${e(conceptKey(concept))}" ` +
     `data-anchor="${spot.anchor}" data-valign="${spot.valign}" ` +
     `style="--dx:${spot.dx};--dy:${spot.dy}${
-      color ? `;--concept-color:${color}` : ""
-    }"><a class="style-radar-link" href="${e(entityPath(concept.link.other_slug))}"${
-      conceptHintAttrs(concept, axis, ids("method"))
+      concept.color ? `;--concept-color:${concept.color}` : ""
+    }${place ? `;${place}` : ""}"><a class="style-radar-link" href="${e(entityPath(concept.slug))}"${
+      hint
     }>${body}</a></div>`;
+}
+
+/**
+ * Сторона подписи по месту узла: верх, низ, право, лево.
+ *
+ * Сторона нужна плотной раскладке: подписи раскладываются по сторонам схемы.
+ */
+type RailSide = "top" | "right" | "bottom" | "left";
+
+/** Сторона узла: верхняя и нижняя подписи — по центру, боковые — у краёв. */
+function railSide(spot: RadarNodeSpot): RailSide {
+  if (spot.anchor === "middle") return spot.valign === "bottom" ? "top" : "bottom";
+  return spot.anchor === "start" ? "right" : "left";
+}
+
+/**
+ * Плотная раскладка радара: подписи по сторонам схемы.
+ *
+ * У оси методов десять вершин, и подписи у вершин не помещаются: десять
+ * длинных названий в круге наезжают друг на друга (стенд: наложения). Тогда
+ * подписи идут рельсами: по сторонам диаграммы, в порядке лучей, а верхняя
+ * и нижняя — над диаграммой и под ней. Сами вершины остаются на своих лучах,
+ * диаграмма — в центре, порядок узлов в разметке — порядок лучей.
+ *
+ * Ряд и колонка узла считает сервер: сетка подписей строится сервером, без
+ * клиента (Р-65, Р-69).
+ */
+function denseRadarStage(
+  radar: string,
+  entries: { concept: AxisConceptView; spot: RadarNodeSpot }[],
+  total: number,
+  ids: HintIds,
+): string {
+  const sides: Record<RailSide, number[]> = { top: [], right: [], bottom: [], left: [] };
+  entries.forEach((entry, index) => sides[railSide(entry.spot)].push(index));
+  // Правая сторона идёт сверху вниз по лучу, левая — снизу вверх: углы слева
+  // идут против часовой стрелки.
+  const place = new Map<number, { side: RailSide; row: number }>();
+  sides.right.forEach((index, row) => place.set(index, { side: "right", row }));
+  sides.left.slice().reverse().forEach((index, row) => place.set(index, { side: "left", row }));
+  for (const index of sides.top) place.set(index, { side: "top", row: 0 });
+  for (const index of sides.bottom) place.set(index, { side: "bottom", row: 0 });
+  const rows = Math.max(sides.right.length, sides.left.length, 1);
+  const cell = (index: number): string => {
+    const spot = place.get(index)!;
+    if (spot.side === "top") return "grid-column:1 / -1; grid-row:1";
+    if (spot.side === "bottom") return `grid-column:1 / -1; grid-row:${rows + 2}`;
+    // Боковые подписи идут ниже верхней: первый ряд сетки занят ею.
+    return `grid-column:${spot.side === "right" ? 3 : 1}; grid-row:${spot.row + 2}`;
+  };
+  // Узлы идут в порядке лучей: так же читается и список на узком слоте.
+  const nodes = entries.map((entry, index) =>
+    methodNode(entry.concept, total, entry.spot, "form_method", ids, cell(index))
+  ).join("");
+  return `<div class="style-radar-stage style-radar-stage--dense" style="grid-template-rows:auto repeat(${rows}, minmax(3.2rem, auto)) auto">${
+    radar
+  }${nodes}</div>`;
 }
 
 /**
@@ -345,7 +489,7 @@ function traitNode(
     return `<span class="style-radar-item"><a class="style-radar-link${
       objected ? " style-radar-link--objected" : ""
     }" href="${e(entityPath(concept.link.other_slug))}"${
-      conceptHintAttrs(concept, axis, ids("trait"))
+      conceptHintAttrs(concept.link.other_id, axis, ids("trait"))
     }>${nodeName(concept.link.other_title)}${
       objected
         ? `<span class="style-radar-objection"> · оспаривается (${concept.objections.size} ист.)</span>`
@@ -374,21 +518,27 @@ function methodsChart(
   charts: ChartOptions,
   ids: HintIds,
 ): string {
-  const supported = concepts.filter((c) => c.sources.size > 0);
+  // Радар держит все методы оси — из реестра, а не только те, что нашлись в
+  // связях карточки: иначе на бедной карточке диаграмма сходится к трём
+  // вершинам (решение пользователя 02.12.2026; правило 10 стандарта «Вх²»).
+  const views = methodViews(concepts);
+  const supported = views.filter((c) => c.sources.size > 0);
   const ring = donutSvg({
     prefix,
     key: "methods",
     segments: conceptSegments(supported, total),
     thickness: 17,
     gap: 2.5,
-    centerText: `${supported.length} мет.`,
-    label: `Методы формообразования: ${concepts.length} понятий`,
+    // В центре кольца — сколько методов подтверждено источниками, из скольких
+    // есть в оси: кольцо показывает доли, а состав оси виден в радаре.
+    centerText: `${supported.length} из ${views.length}`,
+    label: `Методы формообразования: ${supported.length} из ${views.length} методов`,
   });
-  const axes = concepts.map((c): RadarAxis => ({
+  const axes = views.map((c): RadarAxis => ({
     key: conceptKey(c),
     value: c.sources.size,
     title: methodTitle(c, total),
-    color: conceptColor(c.link.concept_color),
+    color: c.color,
     objected: c.objections.size > 0,
   }));
   const radar = radarSvg({
@@ -398,20 +548,23 @@ function methodsChart(
     axes,
     // Шкала «лидер» по умолчанию: самый большой лепесток доходит до внешнего
     // кольца (решение пользователя 29.11.2026) — иначе профиль мелкий.
-    max: charts.scale === "share" ? total : Math.max(...concepts.map((c) => c.sources.size), 1),
-    label: `Методы формообразования: ${concepts.length} понятий`,
+    max: charts.scale === "share" ? total : Math.max(...views.map((c) => c.sources.size), 1),
+    label: `Методы формообразования: ${views.length} методов оси, ${
+      supported.length
+    } с поддержкой`,
   });
   const spots = radarNodeSpots(axes);
-  const nodes = concepts.map((c, index) =>
-    methodNode(c, total, spots[index], "form_method", ids)
-  ).join("");
+  const entries = views.map((concept, index) => ({ concept, spot: spots[index] }));
+  // Ось методов — десять вершин: подписи у вершин не помещаются, идут
+  // рельсами по сторонам схемы (см. `denseRadarStage`).
+  const stage = denseRadarStage(radar, entries, total, ids);
   const legend = `<ul class="style-legend">${
     supported.map((c) => legendHtml(c, total, "form_method", ids)).join("")
   }</ul>`;
   return `<section class="style-chart" data-axis="form_method"><h3 class="style-chart-title">${
     e(AXIS_SHORT.form_method)
   }</h3><div class="style-chart-body"><div class="style-chart-figure">${ring}` +
-    `<div class="style-radar-stage">${radar}${nodes}</div></div>${legend}</div>${
+    `${stage}</div>${legend}</div>${
     objectionRows(concepts, "form_method", ids)
   }</section>`;
 }
@@ -422,7 +575,7 @@ function traitChip(concept: AxisConcept, layer: TraitLayer, axis: ConceptAxis, i
     layer.color
   }">${conceptMark(concept.link, axis, 14, false)}<a class="style-trait-link" href="${
     e(entityPath(concept.link.other_slug))
-  }"${conceptHintAttrs(concept, axis, ids("trait"))}>${e(concept.link.other_title)}</a>${
+  }"${conceptHintAttrs(concept.link.other_id, axis, ids("trait"))}>${e(concept.link.other_title)}</a>${
     objectionMark(concept)
   }</li>`;
 }

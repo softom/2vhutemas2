@@ -694,6 +694,70 @@ dialog.widget-dialog::backdrop {
 }
 .style-analysis .style-chart-icon { display: block; }
 
+/* 2.13.3. Плотная раскладка радара: подписи по сторонам схемы.
+   Ось методов — десять вершин, и подписи у вершин не помещаются: десять
+   длинных названий в круге наезжают друг на друга (стенд: наложения). Тогда
+   подписи идут рельсами — по сторонам диаграммы, в порядке лучей, а верхняя
+   и нижняя — над диаграммой и под ней. Вершины остаются на своих лучах,
+   диаграмма — в центре, порядок узлов в разметке — порядок лучей. */
+.style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-stage--dense {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: .3rem .6rem;
+  height: auto;
+  /* Верхняя подпись — на линии заголовка оси (эталон 29.11.2026). */
+  padding-top: var(--style-radar-title-top, .8rem);
+  align-items: start;
+}
+.style-analysis .style-radar-stage--dense > .chart-radar {
+  grid-column: 2;
+  grid-row: 2 / -2;
+  position: static;
+  left: auto;
+  top: auto;
+  transform: none;
+  margin: 0;
+  width: var(--style-radar-size);
+  height: var(--style-radar-size);
+  align-self: center;
+}
+.style-analysis .style-radar-stage--dense .style-radar-node {
+  position: static;
+  transform: none;
+  width: auto;
+  max-width: none;
+  font-size: .72rem;
+  line-height: 1.3;
+}
+/* Подписи у краёв схемы прижаты к диаграмме: справа — левым краем, слева —
+   правым. Верхняя и нижняя — по центру. */
+.style-analysis .style-radar-stage--dense .style-radar-node[data-anchor="end"] { text-align: end; }
+.style-analysis .style-radar-stage--dense .style-radar-node[data-anchor="start"] { text-align: start; }
+.style-analysis .style-radar-stage--dense .style-radar-node[data-anchor="middle"] {
+  text-align: center;
+  max-width: min(50%, 20rem);
+  margin-inline: auto;
+}
+
+/* Узкий слот: подписи плотной раскладки идут списком под диаграммой — как и
+   в обычной раскладке (эталон допускает такой переход на узкой ширине). */
+@container style-analysis (max-width: 32rem) {
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked) .style-radar-stage--dense {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .35rem;
+    height: auto;
+    padding-top: 0;
+  }
+  .style-analysis:has(.style-chart-choice[data-style-chart="radar"]:checked)
+    .style-radar-stage--dense .style-radar-node {
+    max-width: none;
+    margin-inline: 0;
+    text-align: start;
+  }
+}
+
 /* 2.14. Раскладка карточки: свёрнутый виджет не растягивает боковую колонку. */@media (min-width: 1001px) {
   .public-card > [data-sidebar-stack]:has(.style-analysis:not([open])) {
     grid-template-rows: repeat(var(--stack-rows), max-content) minmax(0, 1fr);

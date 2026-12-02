@@ -695,6 +695,46 @@ Deno.test("radar is scaled to the leader: the biggest petal reaches the outer ri
   if (Math.abs(shareLeader - 25.5) > 0.2) throw Error(`доля лидера ${shareLeader}`);
 });
 
+Deno.test("the method radar holds every method of the axis, the empty ones included", () => {
+  const set = diagramSet();
+  const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3667);
+  const methods = (html.split('data-axis="form_method"')[1] ?? "").split(
+    'data-axis="morphological_trait"',
+  )[0] ?? "";
+  // Радар оси методов — все десять вершин реестра, а не только те, что нашлись
+  // в связях карточки (решение пользователя 02.12.2026: «выводим все вершины
+  // в круговой диаграмме»). Плюс два понятия вне реестра — их кольцо и радар
+  // не теряют.
+  const dots = [...methods.matchAll(/class="chart-radar-dot"[^>]*data-chart-key="(concept-\d+)"/g)]
+    .map((m) => m[1]);
+  if (dots.length !== 12) throw Error(`вершин ${dots.length}`);
+  const nodes = methods.split('class="style-radar-node"').length - 1;
+  if (nodes !== 12) throw Error(`узлов ${nodes}`);
+  // Нулевая вершина лежит в центре, и подпись у неё своя (правило 10
+  // стандарта «Вх²»: категории с нулём не прячутся).
+  const centre = (methods.match(/class="chart-radar-dot" cx="50\.00" cy="50\.00"/g) ?? []).length;
+  if (centre !== 10) throw Error(`вершин в центре ${centre}`);
+  if ((methods.match(/class="style-radar-value">0%</g) ?? []).length !== 10) {
+    throw Error("нулевые вершины без подписи");
+  }
+  // Узел понятия из реестра, которого нет в связях, подсказки не несёт:
+  // свидетельств у него нет, и плашка была бы пустой (Р22). Ключ узла — последнее
+  // вхождение: сначала он встречается у точки радара, потом у подписи; сама
+  // подпись — до следующего узла.
+  const zeroNode = (methods.split('data-chart-key="concept-3344"').pop() ?? "")
+    .split('class="style-radar-node"')[0];
+  if (zeroNode.includes("data-style-concept")) throw Error("у нулевого узла есть подсказка");
+  if (!zeroNode.includes('href="/entities/classification-tectonic"')) {
+    throw Error("нулевой узел не ведёт на понятие");
+  }
+  // Кольцо показывает доли найденных методов, а состав оси виден в радаре.
+  const sectors = methods.split("chart-ring-sector").length - 1;
+  if (sectors !== 2) throw Error(`секторов кольца ${sectors}`);
+  if (!methods.includes("2 из 12")) throw Error("в центре кольца нет состава оси");
+  // Подписи десяти вершин не помещаются у вершин — идут рельсами.
+  if (!methods.includes("style-radar-stage--dense")) throw Error("нет плотной раскладки");
+});
+
 Deno.test("traits keep every layer of the registry, the empty ones included", () => {
   const set = diagramSet();
   const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3667);
