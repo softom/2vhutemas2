@@ -1,6 +1,6 @@
 alter table app.parameters
   add column is_visible boolean not null default true,
-  add column text_format text check (text_format in ('color','pictogram') and value_type='text');
+  add column text_format text check (text_format is null or (text_format in ('color','pictogram') and value_type='text'));
 
 update app.parameters set text_format=case code when 'concept_color' then 'color' else 'pictogram' end
 where code in ('concept_color','concept_icon') and value_type='text';

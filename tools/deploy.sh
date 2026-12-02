@@ -15,6 +15,7 @@ tar --exclude=node_modules --exclude=dist --exclude=".env*" --exclude="*.tsbuild
   rsync -a --delete api/src/ app-api/src/ &&
   cp api/Dockerfile api/deno.json app-api/ &&
   rsync -a --delete --exclude node_modules --exclude dist --exclude ".env*" web/ app-web/ &&
+  sed -i "s|../../../api/src/lib/conceptIcons|../../../app-api/src/lib/conceptIcons|" app-web/src/editor/IndicatorsField.tsx &&
   rm -rf api web'
 
 echo "── Миграции"
