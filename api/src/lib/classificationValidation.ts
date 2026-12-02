@@ -29,6 +29,14 @@ export function discreteEvidence(raw:any,concept:any,quote:string){
  }
  return {basis:proof.basis,phrase,criterion:normalized(proof.criterion)};
 }
+// A verified source passage can support an editorial interpretation even
+// when the model paraphrased the definition or assembled a composite gloss.
+export function styleEvidence(raw:any,concept:any,quote:string){
+ if(raw.discrete_evidence?.basis!=="interpretation"){
+  try{return discreteEvidence(raw,concept,quote)}catch{/* Preserve the literal quote for review. */}
+ }
+ return {basis:"interpretation",phrase:quote,criterion:""};
+}
 export function attributionProposal(raw:any,catalog:any[],sources:any[]){
  const aliases:Record<string,string>={membership:'classification_membership',trait:'classification_trait',classification_influence:'influence'};
  const requested=aliases[raw?.relation]||raw?.relation;
@@ -66,15 +74,15 @@ export function attributionProposal(raw:any,catalog:any[],sources:any[]){
  }
  if(axis==='art_epochs'&&positive&&/^(?:современнаяархитектура)?(?:xxi|21)(?:го)?век/.test(compactTitle))throw Error('Календарный век не является архитектурной парадигмой');
  const discrete=(axis==='art_epochs'||axis==='art_styles')&&relation!=='classification_negation';
- const proof=discrete&&(raw.fragment_id!=null||raw.discrete_evidence)?discreteEvidence(raw,concept,quote):null;
+ const proof=discrete&&(raw.fragment_id!=null||raw.discrete_evidence)?(axis==="art_styles"?styleEvidence(raw,concept,quote):discreteEvidence(raw,concept,quote)):null;
  const namedTarget=concept||{title_ru:raw.candidate_name};
- const evidence_warning=proof?.basis==='named'&&!matchCandidateConcept(proof.phrase,axis,[namedTarget]);
+ const evidence_warning=proof?.basis==='interpretation'||proof?.basis==='named'&&!matchCandidateConcept(proof.phrase,axis,[namedTarget]);
  return {id:crypto.randomUUID(),discrete_evidence:proof,evidence_warning,kind:'attribution',polarity_warning,quote_trimmed:raw.quote_trimmed===true,negation_evidence:negationEvidence(raw,quote),axis,concept_id:concept?Number(concept.id):null,candidate_name:concept?'':normalized(raw.candidate_name).slice(0,200),title:concept?.title_ru||normalized(raw.candidate_name),relation,source_id:raw.source_id,quote,rationale:rationale.slice(0,4000),phase:phase.slice(0,500),zone:zone.slice(0,500),locator:normalized(raw.locator).slice(0,500),evidence:quality,selected:false};
 }
 export function attributionFormat(catalog:any[],ids:string[],fragments?:number[]){
  const properties:any={axis:{type:'string',enum:Object.keys(AXES)},concept_id:{type:['integer','null'],enum:[...catalog.map(c=>Number(c.id)),null]},candidate_name:{type:'string'},relation:{type:'string',enum:RELATIONS},source_id:{type:'string',enum:ids},quote:{type:'string'},rationale:{type:'string',maxLength:200},phase:{type:'string'},zone:{type:'string'},locator:{type:'string'}};
  properties.negation_evidence={anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['subject_kind','clause','object_words','denial_words'],properties:{subject_kind:{type:'string',enum:['building_or_part','person_or_group','unclear']},clause:{type:'string'},object_words:{type:'string'},denial_words:{type:'string'}}}]};
- if(fragments){properties.discrete_evidence={anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['basis','phrase','criterion'],properties:{basis:{type:'string',enum:['named','criterion']},phrase:{type:'string'},criterion:{type:'string'}}}]};properties.quote={type:'string',minLength:12};properties.fragment_id={type:'integer',enum:fragments};}
+ if(fragments){properties.discrete_evidence={anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['basis','phrase','criterion'],properties:{basis:{type:'string',enum:['named','criterion','interpretation']},phrase:{type:'string'},criterion:{type:'string'}}}]};properties.quote={type:'string',minLength:12};properties.fragment_id={type:'integer',enum:fragments};}
  return {type:'json_schema',json_schema:{name:'classification_attributions',strict:true,schema:{type:'object',properties:{proposals:{type:'array',maxItems:100,items:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}},required:['proposals'],additionalProperties:false}}};
 }
 
