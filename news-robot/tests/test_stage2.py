@@ -39,6 +39,25 @@ class Stage2Tests(unittest.TestCase):
     def state(self):
         return json.loads((self.store / "stage2.json").read_text(encoding="utf8"))
 
+    def test_event_pair_joins_announcement_and_respects_detach(self):
+        for i, title in enumerate(("Nomic автоматизирует черчение", "Nomic подключает Revit", "Выпущен агент DWG")):
+            self.put("wowhaus", f"https://news.test/{i}", title, title)
+        self.build()
+        with consolidate.transaction(self.store) as state:
+            a,b,c = sorted(state["evidence"])
+            state["evidence"][a]["urls"] = state["evidence"][b]["urls"]
+            state["event_pairs"] = [dict(kind="signal",pair=[b,c],versions=[1,1],verdict="same_event")]
+            consolidate.consolidate(state,self.actor)
+        groups=self.state()["active"]
+        self.assertEqual(len(groups),1)
+        story=next(iter(groups))
+        state=self.state()
+        self.assertEqual(set(groups[story]),{a,b,c})
+        consolidate.edit(self.store,self.actor,"detach",story,state["stories"][story][-1]["version"],[a])
+        with consolidate.transaction(self.store) as state:
+            consolidate.consolidate(state,self.actor)
+            self.assertEqual(sorted(map(len,state["active"].values())),[1,2])
+
     def test_three_corpora_and_editor_operations(self):
         title = "Opening of Riverside Music Museum"
         primary = "https://bureau.test/museum"

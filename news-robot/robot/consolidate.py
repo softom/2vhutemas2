@@ -98,6 +98,47 @@ def consolidate(state, actor, operation=None):
     prior_refs = {g: ref(s[-1]) for g, s in state["stories"].items()}
     groups = defaultdict(list)
     index = corpora.Index(items)
+    confirmed = defaultdict(set)
+    for key, edge in state.get("source_edges", {}).items():
+        if key not in items or edge.get("status") != "read" or edge.get("finding") not in state["signals"][key][-1]["inputs"]:
+            continue
+        for other, match in edge.get("matches", {}).items():
+            if other in items and match["relation"] in ("supports", "partial", "contradicts"):
+                confirmed[key].add(other)
+                confirmed[other].add(key)
+    for decision in state.get("event_pairs", []):
+        a, b = decision["pair"]
+        if decision["kind"] == "signal" and decision["verdict"] == "same_event" and all(
+            k in items and state["signals"][k][-1]["version"] == v for k, v in zip((a, b), decision["versions"])
+        ):
+            confirmed[a].add(b)
+            confirmed[b].add(a)
+    # Contract identity edges before comparing headlines. A feature from the
+    # same announcement need not independently match every other account.
+    leaders = {k:k for k in items}
+    def leader(k):
+        while leaders[k] != k:
+            leaders[k] = leaders[leaders[k]]
+            k = leaders[k]
+        return k
+    identities = {}
+    for key in sorted(items):
+        if key in state["pins"]:
+            continue
+        ev = items[key]
+        for tag, values in (("url", ev.get("urls", []) + ev.get("primary_refs", [])),
+                            ("doi", [ev["doi"]] if ev.get("doi") else [])):
+            for value in values:
+                other = identities.setdefault((tag, value), key)
+                leaders[leader(key)] = leader(other)
+        for other in confirmed[key]:
+            if other not in state["pins"]:
+                leaders[leader(key)] = leader(other)
+    components = defaultdict(list)
+    for k in items:
+        components[leader(k)].append(k)
+    def compatible(a, b):
+        return leader(a) == leader(b) or corpora.compare(items[a], items[b])
     assigned = {}
     # Preserve established story UIDs; a new publication cannot rename the earlier story.
     for key in sorted(items, key=lambda k: (k not in previous, k)):
@@ -105,14 +146,14 @@ def consolidate(state, actor, operation=None):
             group = state["pins"][key]
         else:
             group = previous.get(key, uid("story", key))
-            for other, _ in index.matches(items[key]):
+            for other in sorted(components[leader(key)]) + [k for k, _ in index.matches(items[key])]:
                 if other not in assigned or other in state["pins"]:
                     continue
                 target = assigned[other]
-                if all(corpora.compare(items[key], items[m]) for m in groups[target]):
+                if all(compatible(key, m) for m in groups[target]):
                     group = target
                     break
-            if groups[group] and not all(corpora.compare(items[key], items[m]) for m in groups[group]):
+            if groups[group] and not all(compatible(key, m) for m in groups[group]):
                 group = uid("regroup", key)
         groups[group].append(key)
         assigned[key] = group
@@ -355,13 +396,18 @@ def edit(folder, actor, action, story, expected, members, other=None, other_vers
             return set(s["active"][k])
 
         source = current(story, expected)
-        if action == "merge":
+        if action in ("merge", "trend"):
             if story == other or members:
                 raise ValueError("Нужны две разные истории")
             selected = current(other, other_version)
-            categories = {s["evidence"][m]["category"] for m in source | selected}
-            if len(categories) > 1:
-                raise ValueError("Категории историй различаются")
+            if action == "trend":
+                pair = sorted((min(source), min(selected)))
+                trends = s.setdefault("manual_trends", [])
+                if pair not in trends:
+                    trends.append(pair)
+                result = ref(s["stories"][story][-1])
+                s["commands"][op] = {"request": request, "result": result}
+                return result
             target = story
         elif action in ("split", "detach"):
             selected = set(members)

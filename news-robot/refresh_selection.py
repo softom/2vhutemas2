@@ -7,12 +7,26 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from robot import consolidate, corpora, dossier, findings, pilot
 
 
+def apply_story_commands(root):
+    folder = root / "inbox" / "story-commands"
+    for path in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime):
+        if path.name.endswith(".result.json") or path.with_suffix(".result.json").exists():
+            continue
+        command = dossier.read(path)
+        try:
+            result = consolidate.edit(root / ".state" / "stage2", **command)
+        except ValueError as exc:
+            result = {"error": str(exc)}
+        dossier.save(path.with_suffix(".result.json"), result)
+
+
 def main():
     root = Path(os.environ.get("NEWS_ROBOT_HOME", "/robot"))
     state = root / ".state"
     actor = os.environ.get("NEWS_ROBOT_ACTOR_UID") or str(
         uuid5(NAMESPACE_URL, "https://2vhutemas.ru/news/actors/selection-collector")
     )
+    apply_story_commands(root)
     from robot import source_scope
     from robot import crawl_schedule
     scope = source_scope.write(root)

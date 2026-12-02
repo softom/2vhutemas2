@@ -110,8 +110,6 @@ def evidence(row):
 
 def compare(a, b, *, review=False):
     category = a["category"]
-    if b.get("category") and category != b["category"]:
-        return None
     if a.get("doi") and b.get("doi"):
         if a["doi"] == b["doi"]:
             return "DOI"

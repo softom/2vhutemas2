@@ -165,6 +165,25 @@ newsRobot.post("/source-schedule/:site", async c=>{
   return c.json(record);
 });
 
+newsRobot.post("/story-commands", async c => {
+  const principal = requirePermission(c.get("principal"), "edit");
+  const b = await c.req.json();
+  const uuid = (v:unknown) => typeof v==="string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v);
+  const pair = ["merge","trend"].includes(b.action);
+  if (!principal.contributorId || !uuid(b.story) || !Number.isSafeInteger(b.expected) ||
+      !(pair || ["split","detach"].includes(b.action)) || !Array.isArray(b.members) ||
+      !b.members.every(uuid) || (pair && (!uuid(b.other) || !Number.isSafeInteger(b.other_version))))
+    throw new ApiError("validation_failed","Проверьте выбранные истории и сигналы.");
+  const operation_uid = crypto.randomUUID();
+  const dir = ROOT+"/inbox/story-commands";
+  await Deno.mkdir(dir,{recursive:true});
+  const path = dir+"/"+operation_uid;
+  await Deno.writeTextFile(path+".tmp",JSON.stringify({operation_id:operation_uid,actor:principal.contributorId,
+    action:b.action,story:b.story,expected:b.expected,members:b.members,other:b.other,other_version:b.other_version}));
+  await Deno.rename(path+".tmp",path+".json");
+  return c.json({operation_uid},202);
+});
+
 newsRobot.post("/inbox", async (c) => {
   const principal = requirePermission(c.get("principal"), "su");
   const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;

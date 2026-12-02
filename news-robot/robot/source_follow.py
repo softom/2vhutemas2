@@ -39,7 +39,7 @@ def ask(llm, stage, prompt, payload):
 def assess(f, meta, existing, llm):
     d = f["data"]
     links = d["urls"][:80]
-    prompt = """Evaluate the supplied publication in Russian. For each existing signal return its exact id and
+    prompt = """Evaluate the supplied publication in Russian. One product release, project or competition is one event. Summarize its features and integrations together. Split only independent stories in a digest or roundup. For each such event set independent_roundup_item to true. For each existing signal return its exact id and
 interest (integer 0..100: editorial importance of the event, independent of tier). If there are no existing events,
 return any actual news events only, with id null, event (Russian title), keywords (2..6, include the main companies and exact project names), synopsis, quote (exact
 contiguous passage from title or text). For each event, if based on another identifiable publisher, organizer,

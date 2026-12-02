@@ -302,7 +302,35 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         const addresses=[...new Set<string>(records.map(f=>f?.data?.url).filter(u=>typeof u==="string" && /^https?:\/\//i.test(u)))];
         return addresses.map(url=>({url,domain:new URL(url).hostname.replace(/^www\./,"")}));
       }
+      const partners=new Map<string,Set<string>>();
+      const developments=new Map<string,Set<string>>();
+      function trend(a:string,b:string){
+        const left=owner.get(a),right=owner.get(b);
+        if(!left || !right || left===right)return;
+        for(const [x,y] of [[left,right],[right,left]]){
+          const links=partners.get(x)??new Set<string>();links.add(y);partners.set(x,links);
+        }
+      }
+      for(const [a,b] of state.manual_trends||[])trend(a,b);
+      for(const decision of state.event_pairs||[]){
+        const [a,b]=decision.pair;
+        const story=owner.get(a);
+        if(!story || state.signals[a]?.at(-1)?.version!==decision.versions[0])continue;
+        if(decision.verdict==="trend" && state.signals[b]?.at(-1)?.version===decision.versions[1])trend(a,b);
+        if(decision.verdict==="development" && slugs.has(b) && state.relations?.[a]?.site?.some((h:any)=>String(h.uid)===b && h.revision===decision.versions[1])){
+          const linked=developments.get(story)??new Set<string>();linked.add(b);developments.set(story,linked);
+        }
+      }
       const rows=await Promise.all(stories.map(async k=>{
+        function command(label:string,action:string,ids:string[]=[],other?:string){
+          const payload={action,story:k,expected:state.stories[k].at(-1).version,members:ids,other,other_version:other?state.stories[other].at(-1).version:undefined};
+          return '<span><button type="button" data-command="'+esc(JSON.stringify(payload))+'">'+label+'</button> <small role="status"></small></span>';
+        }
+        const total=state.active[k].length;
+        const development=Array.from(developments.get(k)||[]).map(id=>'<a href="/entities/'+encodeURIComponent(slugs.get(id)!)+'">Развитие в Вх²</a>');
+        const badges=[total>1?'Событие ('+total+')':'',...development];
+        for(const partner of partners.get(k)||[])badges.push('<a href="'+signalUrl(state.active[partner][0])+'">Тренд · '+esc(state.stories[partner].at(-1).data.summary)+'</a>');
+        const strategy=badges.filter(Boolean).join(' · ')||'Одиночный';
         const title=state.stories[k].at(-1).data.summary;
         const sections=await Promise.all(members[k].map(async (id:string)=>{
           const r=state.relations?.[id], signal=state.signals[id]?.at(-1);
@@ -326,7 +354,8 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           if(edge?.status==="read" && signal.inputs?.some((ref:any)=>ref.uid===edge.finding?.uid && ref.version===edge.finding?.version) && /^https?:\/\//i.test(edge.url)){
             links.push('<a href="'+esc(edge.url)+'">Проверенная публикация · '+esc(edge.source||new URL(edge.url).hostname)+'</a>');
           }
-          const attached=intro+(links.length?'<p><strong>Материалы сигнала</strong></p><ul>'+links.map(x=>'<li>'+x+'</li>').join("")+'</ul>':'');
+          const controls=total>1?'<label><input type="checkbox" data-member value="'+esc(id)+'"> Выбрать для разделения</label> '+command("Открепить","detach",[id]):"";
+          const attached=controls+intro+(links.length?'<p><strong>Материалы сигнала</strong></p><ul>'+links.map(x=>'<li>'+x+'</li>').join("")+'</ul>':'');
           if(!r || r.version!==signal.version)return section(attached);
           const candidates=new Map<string,{uid:string;title:string;kind:string;href:string;words:string[];score?:number}>();
           for(const method of ["keywords","vector"]){
@@ -354,16 +383,37 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
             '<small>'+esc(v.kind)+' · Оценка связи '+points(v)+'/100</small><div style="font-weight:700"><a href="'+esc(v.href)+'">'+esc(v.title)+'</a></div>'+
             '<div>Источник · '+origin+'</div><div>Способ поиска · '+["по ключу","по вектору","по ключу и вектору"][method]+'</div>'+
             (v.words.length?'<div>Ключевые слова · '+v.words.map(esc).join(", ")+'</div>':'')+
-            (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>':'')+'</li>';
+            (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+ '</div>':'')+(v.kind==='Сигнал' && owner.has(v.uid) && owner.get(v.uid)!==k?command('Объединить в событие','merge',[],owner.get(v.uid))+command('В тренд','trend',[],owner.get(v.uid)):'')+'</li>';
           }));
           return section(attached+'<details style="margin-top:.65rem"><summary>Найденные связи ('+candidates.size+')'+(sourceDomains.length?' · '+esc(sourceDomains.join(', ')):'')+'<small style="display:block">'+counts.map((n,i)=>n?['Только ключ','Только вектор','Ключ и вектор'][i]+' · '+n:'').filter(Boolean).join(' / ')+'</small></summary>'+
             '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards.join('')+'</ul></details>');
         }));
+        const materials=new Map<string,string>();
+        for(const member of members[k])for(const ref of state.signals[member].at(-1).inputs){
+          const finding=await loadFinding(ref);
+          materials.set(ref.uid+"/"+ref.version,'<a href="/robot/pipeline/findings?uid='+encodeURIComponent(ref.uid)+'&amp;version='+Number(ref.version)+'">'+esc(finding?.title||"Находка")+'</a>');
+        }
+        const summary=total>1?'<p>Материалы истории · '+Array.from(materials.values()).join(' · ')+'</p>':'';
         const single=members[k].length===1 && state.signals[members[k][0]]?.at(-1)?.data.event===title;
         return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
-          '<h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(members[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+sections.join("")+'</article>';
+          '<div>'+strategy+'</div><h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(members[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+summary+sections.join("")+(total>1?command('Разделить','split'):'')+'</article>';
       }));
-      body=filter+"<p>Историй: "+stories.length+' · Сигналов: '+selection.signals.length+'</p><div style="display:grid;gap:1rem">'+rows.join("")+'</div>';
+      const cards=new Map(stories.map((story,i)=>[story,rows[i]]));
+      const shown=new Set<string>();
+      const clusters:string[]=[];
+      for(const story of stories){
+        if(shown.has(story))continue;
+        const queue=[story],group:string[]=[];
+        shown.add(story);
+        for(let i=0;i<queue.length;i++){
+          group.push(cards.get(queue[i])!);
+          for(const partner of partners.get(queue[i])||[])if(cards.has(partner) && !shown.has(partner)){
+            shown.add(partner);queue.push(partner);
+          }
+        }
+        clusters.push(group.length===1?group[0]:'<section><h3>Тренд · событий '+group.length+'</h3>'+group.join("")+'</section>');
+      }
+      body=filter+"<p>Историй: "+stories.length+' · Сигналов: '+selection.signals.length+'</p><div style="display:grid;gap:1rem">'+clusters.join("")+'</div>';
     }
   }else{
     const list=[];

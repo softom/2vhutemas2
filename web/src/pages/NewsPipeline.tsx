@@ -29,6 +29,18 @@ export function NewsPipeline({manageSources}:{manageSources:boolean}) {
     } catch(e){if(status)status.textContent=String(e);}
     finally{if(button)button.disabled=false;}
   }
+  async function storyAction(event:React.MouseEvent<HTMLDivElement>){
+    const button=event.target instanceof Element?event.target.closest<HTMLButtonElement>("button[data-command]"):null;
+    if(!button)return;
+    const status=button.parentElement?.querySelector("[role=status]");
+    try{
+      const data=JSON.parse(button.dataset.command!);
+      if(data.action==="split")data.members=Array.from(button.closest("article")!.querySelectorAll<HTMLInputElement>("input[data-member]:checked"),input=>input.value);
+      button.disabled=true;
+      await request("/news-robot/story-commands",{method:"POST",body:JSON.stringify(data)});
+      if(status)status.textContent="Принято. Робот применит изменение при следующем запуске.";
+    }catch(e){button.disabled=false;if(status)status.textContent=String(e);}
+  }
   if(error)return <p role="alert">Не удалось загрузить раздел. {error}</p>;
-  return html?<><div dangerouslySetInnerHTML={{__html:html.split("<!--source-actions-->")[0]}}/>{step==="sources" && manageSources && <SourceRecommendations/>}{html.includes("<!--source-actions-->") && <div onSubmit={saveSchedule} dangerouslySetInnerHTML={{__html:html.split("<!--source-actions-->")[1]}}/>}</>:<p>Загрузка…</p>;
+  return html?<><div onClick={storyAction} dangerouslySetInnerHTML={{__html:html.split("<!--source-actions-->")[0]}}/>{step==="sources" && manageSources && <SourceRecommendations/>}{html.includes("<!--source-actions-->") && <div onSubmit={saveSchedule} dangerouslySetInnerHTML={{__html:html.split("<!--source-actions-->")[1]}}/>}</>:<p>Загрузка…</p>;
 }
