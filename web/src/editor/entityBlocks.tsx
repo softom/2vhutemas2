@@ -402,6 +402,14 @@ export function prepareEditorBlocks(blocks: any[]): any[] {
   if (!Array.isArray(blocks) || blocks.length === 0) return blocks;
   const normalize = (block: any): any => {
     const result = { ...block };
+    if (Array.isArray(result.content)) {
+      result.content = result.content.map((item: any) => {
+        if (item?.type !== "entityMention" || !Array.isArray(item.content)) return item;
+        const { content, ...mention } = item;
+        const label = content.map((part: any) => typeof part === "string" ? part : part?.text ?? "").join("");
+        return { ...mention, props: { ...mention.props, title: mention.props?.title || label } };
+      });
+    }
     if (result.type === "table" && result.content && Array.isArray(result.content.rows) &&
         result.content.type === undefined) {
       result.content = { ...result.content, type: "tableContent" };
