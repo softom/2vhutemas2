@@ -333,6 +333,7 @@ export interface SuggestedParameter {
 
 export interface ParameterRow {
   is_published: boolean;
+  is_visible?: boolean;
   columns?: {code:string;title:string;unit:string|null;value_type:string;summary_order?:number|null;input_kind?:string;hint?:string;result_slot?:string;options?:{code:string;title:string}[]}[];
   id: string;
   code: string;

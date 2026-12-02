@@ -1,3 +1,4 @@
+import { CONCEPT_ICON_KEYS, hasConceptIcon, conceptIconSvg } from "../../../api/src/lib/conceptIcons";
 /**
  * Показатели записи: величины, которые подсказывает её ветвь дерева (Р-38).
  *
@@ -239,6 +240,8 @@ export function IndicatorsField({ indicators, suggested, onChange, entityId, onS
     }
 
 
+    if (field.value_type === "color") return <><input type="color" aria-label="Выбрать цвет" value={value.text_value || "#000000"} onChange={e=>set({text_value:e.target.value})}/><input aria-label="HEX" value={value.text_value ?? ""} onChange={e=>set({text_value:e.target.value})}/></>;
+    if (field.value_type === "pictogram") return <><select aria-label={field.title} value={value.text_value ?? ""} onChange={e=>set({text_value:e.target.value})}><option value="">Не выбрана</option>{CONCEPT_ICON_KEYS.map(key=><option key={key}>{key}</option>)}</select>{hasConceptIcon(value.text_value) && <span aria-label={field.title} role="img" dangerouslySetInnerHTML={{__html:conceptIconSvg(value.text_value)}}/>}</>;
     if(field.input_kind==='textarea'&&field.value_type==='text')return <textarea value={value.text_value??''} placeholder={field.hint??''} onChange={e=>set({text_value:e.target.value})}/>;
     const numeric = field.value_type === "number" || field.value_type === "integer";
     return (
@@ -296,7 +299,7 @@ export function IndicatorsField({ indicators, suggested, onChange, entityId, onS
                 if(entries.length)patchValue(group,entries[0].position,{rows});
                 else update(group,{...indicator,values:[...indicator.values,{parameter:field.parameter,rows}]});
               }}/></div>;
-            if(entries.length===0&&!many&&['boolean','option'].includes(field.value_type))return <div className="value-field" key={field.parameter}><div className="value-label">{field.title}</div>{valueInput(group,field,{value:{parameter:field.parameter},position:indicator.values.length})}</div>;
+            if(entries.length===0&&!many&&['boolean','option','color','pictogram'].includes(field.value_type))return <div className="value-field" key={field.parameter}><div className="value-label">{field.title}</div>{valueInput(group,field,{value:{parameter:field.parameter},position:indicator.values.length})}</div>;
             if (entries.length === 0 && !many) {
               // Единственный ответ заводится сразу, чтобы поле было видно.
               return (

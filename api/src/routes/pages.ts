@@ -1,3 +1,4 @@
+import { conceptIconSvg, hasConceptIcon } from "../lib/conceptIcons.ts";
 /**
  * Готовые страницы для поисковиков и ссылок (решение Р-65).
  *
@@ -650,16 +651,24 @@ function cellText(cell: unknown): string {
 }
 
 /** Значение-таблица на странице — как есть. Площадная программа — свой раздел. */
-function tableValueHtml(value: CardValue): string {
+export function tableValueHtml(value: CardValue): string {
   const e = escapeHtml;
-  const rows = value.rows ?? [];
-  const columns = (value.columns ?? []).filter((c) => rows.some((r) => r[c.code] !== undefined && r[c.code] !== null));
-  if (rows.length === 0) return "";
-  const isNum = (c: { value_type: string }) => c.value_type === "number" || c.value_type === "integer";
-  return `<h3>${e(value.title)}</h3><div class="table-scroll"><table class="value-table"><thead><tr>${
-    columns.map((c) => `<th${isNum(c) ? ' class="num"' : ""}>${e(c.title)}${c.unit ? `, ${e(c.unit)}` : ""}</th>`).join("")}</tr></thead><tbody>${
-    rows.map((r) => `<tr>${columns.map((c) => `<td${isNum(c) ? ' class="num"' : ""}>${e(cellText(r[c.code]))}</td>`).join("")}</tr>`).join("")
-  }</tbody></table></div>`;
+  const languages = new Intl.DisplayNames(["ru"], { type: "language" });
+  const items = (value.rows ?? []).map(row => {
+    if (value.parameter === "concept_names") {
+      const name = cellText(row.concept_name_text).trim();
+      if (!name) return "";
+      const tag = cellText(row.concept_name_language);
+      let language = tag;
+      try { if (tag) language = languages.of(tag) ?? tag; } catch { /* historical language label */ }
+      return [cellText(row.concept_name_kind), language, name].filter(Boolean).map(e).join(" · ");
+    }
+    return (value.columns ?? []).flatMap(column => {
+      const text = cellText(row[column.code]).trim();
+      return text ? [e(column.title) + " — " + e(text) + (column.unit ? " " + e(column.unit) : "")] : [];
+    }).join(" · ");
+  }).filter(Boolean);
+  return items.length ? `<h3>${e(value.title)}</h3><ul>${items.map(item => "<li>" + item + "</li>").join("")}</ul>` : "";
 }
 
 /** Параметры площадной программы: таблица и свойства всего документа. */
@@ -836,7 +845,9 @@ function valueText(value: CardValue): string {
  * URL-параметры показываются ссылкой (текст — сам адрес, как в «Источниках»).
  * Схема адреса — в `valueLinks.ts`.
  */
-function valueLink(value: CardValue): string | null {
+export function valueLink(value: CardValue): string | null {
+  if (value.value_type === "color" && /^#[0-9a-f]{6}$/i.test(value.text_value ?? "")) return `<span role="img" aria-label="Цвет ${value.text_value}" style="display:inline-block;width:2em;height:1em;border:1px solid currentColor;background:${value.text_value}"></span>`;
+  if (value.value_type === "pictogram" && hasConceptIcon(value.text_value)) return `<span role="img" aria-label="${escapeHtml(value.title)}">${conceptIconSvg(value.text_value, undefined, { size: 28 })}</span>`;
   if (value.value_type !== "text") return null;
   return valueLinkHtml(value.text_value);
 }
@@ -1115,7 +1126,7 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
       const out: string[] = [];
       const groups = new Map<number, CardValue[]>();
       // Площадная программа и её свойства — в своём разделе (program).
-      for (const value of values.filter((v) => !PROGRAM_PARAMS.has(v.parameter)&&v.parameter!=='style_solutions')) {
+      for (const value of values.filter((v) => v.is_visible !== false && (v.value_type !== 'table' || tableValueHtml(v)) && !PROGRAM_PARAMS.has(v.parameter)&&v.parameter!=='style_solutions')) {
         if (!groups.has(value.indicator_id)) groups.set(value.indicator_id, []);
         groups.get(value.indicator_id)!.push(value);
       }

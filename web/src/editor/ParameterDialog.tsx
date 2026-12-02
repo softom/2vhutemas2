@@ -12,6 +12,8 @@ import { Modal } from "../ui/Modal";
 export const VALUE_TYPES: { code: string; title: string }[] = [
   { code: "number", title: "число" },
   { code: "integer", title: "целое число" },
+  { code: "color", title: "цвет" },
+  { code: "pictogram", title: "пиктограмма" },
   { code: "text", title: "текст" },
   { code: "option", title: "список" },
   { code: "boolean", title: "да или нет" },
@@ -27,6 +29,8 @@ export const VALUE_TYPES: { code: string; title: string }[] = [
 const KINDS: { code: string; title: string; value_type: string; many: boolean }[] = [
   { code: "number", title: "число", value_type: "number", many: false },
   { code: "integer", title: "целое число", value_type: "integer", many: false },
+  { code: "color", title: "цвет", value_type: "color", many: false },
+  { code: "pictogram", title: "пиктограмма", value_type: "pictogram", many: false },
   { code: "text", title: "текст", value_type: "text", many: false },
   { code: "option_one", title: "список: один выбор", value_type: "option", many: false },
   { code: "option_many", title: "список: несколько", value_type: "option", many: true },
@@ -71,6 +75,7 @@ export function ParameterDialog({ parameter, onSaved, onClose }: Props) {
     kind: kindOf(parameter?.value_type ?? "number", parameter?.is_repeatable ?? false),
     definition: parameter?.definition ?? "",
     is_repeatable: parameter?.is_repeatable ?? false,
+    is_visible: parameter?.is_visible ?? true,
     is_published: parameter?.is_published ?? true,
   });
   const [options, setOptions] = useState<{ code: string; title: string }[]>(
@@ -102,6 +107,7 @@ export function ParameterDialog({ parameter, onSaved, onClose }: Props) {
         throw new Error("У списка должны быть значения");
       }
       const body = {
+        is_visible: draft.is_visible,
         is_published: draft.is_published,
         code: draft.code.trim(),
         title_ru: draft.title_ru.trim(),
@@ -141,6 +147,7 @@ export function ParameterDialog({ parameter, onSaved, onClose }: Props) {
     >
       <div className="form">
         {error && <p className="error">{error}</p>}
+        <label className="checkbox"><input type="checkbox" checked={draft.is_visible} onChange={e=>set({is_visible:e.target.checked})}/>Показывать читателю</label>
         <label className="checkbox"><input type="checkbox" checked={draft.is_published} disabled={parameter?.code.startsWith('research_')||parameter?.code.startsWith('source_')} onChange={e=>set({is_published:e.target.checked})}/>Опубликован</label><p className="hint">Скрытые значения доступны только редакторам, даже после публикации записи.</p>
 
         <div className="row">

@@ -1,3 +1,4 @@
+import { hasConceptIcon } from "../lib/conceptIcons.ts";
 /**
  * Показатели записи и их значения (решение Р-38).
  *
@@ -150,7 +151,7 @@ export async function writeIndicators(tx: Tx, entityId: number, items: Indicator
     for (const [position, value] of (item.values ?? []).entries()) {
       if (!filled(value)) continue;
       const parameters = await tx<{ id: string; value_type: string }>`
-        select id, value_type from app.parameters where code = ${value.parameter}
+        select id, app.api_value_type(id) as value_type from app.parameters where code = ${value.parameter}
       `;
       if (parameters.length === 0) {
         throw new ApiError("validation_failed", "Неизвестный параметр", {
@@ -158,6 +159,12 @@ export async function writeIndicators(tx: Tx, entityId: number, items: Indicator
         });
       }
       const parameter = parameters[0];
+      if (parameter.value_type === "color" && !/^#[0-9a-f]{6}$/i.test(value.text_value ?? "")) {
+        throw new ApiError("validation_failed", "Введите цвет в формате #RRGGBB");
+      }
+      if (parameter.value_type === "pictogram" && !hasConceptIcon(value.text_value)) {
+        throw new ApiError("validation_failed", "Выберите знак из каталога");
+      }
       // Текст пишется полем body_json карточки, а не списком величин.
       if (parameter.value_type === "blocks") continue;
       // Таблица: строки с кодами колонок переводит в вид хранения база —

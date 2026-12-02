@@ -79,6 +79,7 @@ export interface CardValue {
   unit: string | null;
   value_type: string;
   num_value: string | number | null;
+  is_visible?: boolean;
   text_value: string | null;
   bool_value: boolean | null;
   option_title: string | null;
@@ -229,7 +230,7 @@ export async function loadPublicCard(id: number, principal: Principal | null = n
     select i.id as indicator_id, i.title as indicator_title, i.measured_year, i.is_current,
            p.code as parameter, p.title_ru as title, p.unit, app.api_value_type(p.id) as value_type,
            placement.id as set_id, coalesce(placement.card_side, 'right') as card_side,
-           iv.num_value, iv.text_value, iv.bool_value,
+           p.is_visible, iv.num_value, iv.text_value, iv.bool_value,
            (select o.title_ru from app.parameter_options o where o.id = iv.option_id) as option_title,
            (select o.code from app.parameter_options o where o.id = iv.option_id) as option_code,
            -- Ответ-место — запись «Место» (Р-85); её сведения из той же
