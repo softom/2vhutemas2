@@ -14,18 +14,39 @@ export async function expandStyleQueries(identity:SearchIdentity & {year?:number
   });
   if(!response.ok)throw Error("Расширение запросов: HTTP "+response.status);
   const data=await response.json();
-  if(data.choices?.[0]?.finish_reason==="length")throw Error("Ответ с запросами оборван");
-  const items=JSON.parse(data.choices?.[0]?.message?.content||"{}").queries;
-  const names=[identity.title_ru,identity.title_en,identity.title_original,...identity.aliases||[]];
-  if(!Array.isArray(items)||items.length<4||items.length>6)throw Error("Ожидалось 4–6 запросов");
-  const queries:SearchQuery[]=[], covered=new Set<string>(), seen=new Set<string>();
-  for(const q of items){
-    if(!q||!names.includes(q.title)||!q.title||!axes.includes(q.axis)||!/^([a-z]{2,3})$/.test(q.language)||typeof q.suffix!=="string"||!q.suffix.trim()||q.suffix.length>240)throw Error("Некорректный целевой запрос");
-    const query=(q.title+" "+q.suffix.trim()).replace(/\s+/g," ");
-    if(seen.has(query.toLowerCase()))throw Error("Повтор целевого запроса");
-    seen.add(query.toLowerCase());covered.add(q.axis);
-    queries.push({query,title:q.title,language:q.language,searchType:q.language==="ru"?"SEARCH_TYPE_RU":"SEARCH_TYPE_COM"});
+  
+  let items:unknown;
+  try { items=JSON.parse(data.choices?.[0]?.message?.content||"{}").queries; } catch { items=[]; }
+  return {queries:completeStyleQueries(identity,axes,items),model,usage:data.usage};
+}
+
+const topics:Record<string,[string,string]>={
+  art_epochs:["архитектурная эпоха парадигма","architectural period and paradigm"],
+  art_styles:["архитектурное направление школа","architectural movement and style"],
+  form_method:["метод формообразования композиция","design method and composition"],
+  morphological_trait:["конструкции материалы фасад","structural features and facade materials"],
+};
+export function completeStyleQueries(identity:SearchIdentity, axes:string[], items:unknown) {
+  const names=[identity.title_ru,identity.title_en,identity.title_original,...identity.aliases||[]].filter(Boolean);
+  const candidates:{axis:string;plan:SearchQuery}[]=[],seen=new Set<string>();
+  function add(axis:string,title:string,language:string,suffix:string){
+    const query=(title+" "+suffix.trim()).replace(/\s+/g," ").trim();
+    if(seen.has(query.toLowerCase()))return;
+    seen.add(query.toLowerCase());
+    candidates.push({axis,plan:{query,title,language,searchType:language==="ru"?"SEARCH_TYPE_RU":"SEARCH_TYPE_COM"}});
   }
-  if(axes.some(axis=>!covered.has(axis)))throw Error("Запросы не покрывают все дефицитные оси");
-  return {queries,model,usage:data.usage};
+  for(const q of Array.isArray(items)?items:[]){
+    if(!q||!names.includes(q.title)||!axes.includes(q.axis)||typeof q.language!=="string"||
+       !/^[a-z]{2,3}$/.test(q.language)||typeof q.suffix!=="string"||!q.suffix.trim()||q.suffix.length>240)continue;
+    add(q.axis,q.title,q.language,q.suffix);
+  }
+  const title=identity.title_en||identity.title_ru;
+  const ru=/[А-Яа-яЁё]/.test(title);
+  if(!title?.trim()||!axes.length||axes.some(a=>!topics[a]))throw Error("Некорректная цель добора");
+  for(const angle of (ru?["","критика","интервью архитектора","научная статья"]:["","criticism","architect interview","scholarly analysis"]))
+    for(const axis of axes)add(axis,title,ru?"ru":"en",topics[axis][ru?0:1]+" "+angle);
+  const required=axes.map(axis=>candidates.find(c=>c.axis===axis)!);
+  const plans=[...new Set([...required,...candidates])];
+  const validCount=Array.isArray(items)?items.length:0;
+  return plans.slice(0,Math.min(6,Math.max(4,validCount))).map(c=>c.plan);
 }
