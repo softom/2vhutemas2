@@ -47,7 +47,8 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     const row=state.relations?.[signal.uid];
     return row?.version===signal.version ? row.keywords : signal.data.keywords||[];
   };
-  const target=params.get("uid");
+  const listRequest=["hours","view","category","tier","keyword","sort","page"].some(key=>params.has(key));
+  const target=listRequest?null:params.get("uid");
   if(target)ids=ids.filter(id=>id===target);
   const legacy=target && ids.length ? methodOf(target)!=="llm" : params.get("view")==="rules";
   const modelCount=ids.filter(id=>methodOf(id)==="llm").length;
@@ -84,11 +85,12 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     '<a href="?view=rules" '+(legacy?'aria-current="page"':'')+'>По правилам ('+(ids.length-modelCount)+')</a></nav>';
   const pages=Math.max(1,Math.ceil(signals.length/25));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(params.get("page"))||1)));
-  const pageUrl=(n:number)=>{const q=new URLSearchParams(params);q.set("page",String(n));return "?"+esc(q.toString());};
+  const pageUrl=(n:number)=>{const q=new URLSearchParams(params);q.delete("uid");q.set("page",String(n));return "?"+esc(q.toString());};
   function choices(label:string,key:string,options:string[][],selected:string){
     const links=options.map(([value,title])=>{
       const query=new URLSearchParams(params);
       query.delete("page");
+      query.delete("uid");
       if(value)query.set(key,value);else query.delete(key);
       const active=value===selected?' aria-current="page"':"";
       return '<a href="?'+esc(query.toString() || "view=signals")+'"'+active+'>'+esc(title)+'</a>';
@@ -137,6 +139,7 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
       (signal.data.synopsis?"<p><strong>"+(saved?.editorial_synopsis?"Редакторский синопсис":"Синопсис")+"</strong> · "+esc(signal.data.synopsis)+"</p>":"")+
       (keywords(signal).length?"<p>Ключевые слова: "+keywords(signal).map(esc).join(", ")+"</p>":"")+parts.join("")+(method==="llm" && ev?.quote?"<blockquote>"+esc(ev.quote)+"</blockquote>":"")+translation+"</div></article>";
   }));
+  if(target)return '<p>Карточка сигнала · <a href="?hours=24&amp;sort=recent">Все сигналы за сутки</a></p>'+(cards.join("")||"<p>Сигнал отсутствует в активной выборке.</p>");
   return tabs+(legacy?"<p>Правила переносили заголовок страницы. В эту выборку попадали и названия разделов сайта. Ключевые слова для этих записей не извлекались.</p>":"")+
     filters+"<p>Поступило за последний час: <strong>"+matching.filter(s=>recent(s,1)).length+"</strong> · за последние 24 часа: <strong>"+
     matching.filter(s=>recent(s,24)).length+"</strong> · всего в активной выборке: "+matching.length+"</p>"+
