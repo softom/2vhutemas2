@@ -70,6 +70,13 @@ def extract(finding, meta, interpretation=None):
     title = (meta.get("title") or "").strip()
     if not title or re.fullmatch(r"(содержание|contents|редколлегия|editorial board)", title, re.I):
         return [], "noise"
+    # A section landing page can supply links, but its label alone describes no event.
+    if interpretation is None and not meta.get("digest_entries"):
+        section = title.casefold()
+        parts = urlsplit(d["url"]).path.strip("/").casefold().split("/")
+        if (section in {"architecture", "design", "technology", "news", "архитектура", "дизайн", "новости"}
+                and parts in ([section], ["category", section], ["tag", section])):
+            return [], "section_landing"
     category = pilot.COMPETITION if organizer else assigned_category or pilot.CHANNELS[channel]
     role = "primary" if organizer or (category == pilot.SCI and not assigned_category) or channel in {"wowhaus", "blender"} else "unknown"
     if ATTRIBUTION.search(d["text"][:600]) or category == pilot.ARCH and ARCHITECT_CREDIT.search(d["text"][:600]):
