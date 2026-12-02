@@ -1,6 +1,6 @@
 import {combinedStyleCoverage,publishedStyleEvidence} from "./publishedStyleCoverage.ts";
 import { analysisPlan, type Depth } from "./researchBudget.ts";
-import { discoverAliases, relevantCount } from "./discoverAliases.ts";
+import { discoverAliases, relevantCount, usableAlias } from "./discoverAliases.ts";
 import { firstStyleSources } from "./styleSourceQuota.ts";
 import { isExcludedResearchRow } from "./researchSourcePolicy.ts";
 import { collectResearch } from "./intakeResearch.ts";
@@ -64,6 +64,7 @@ export async function runStyleRounds(o: Options): Promise<Row> {
     baseRejected: prev?.rejected || 0,
     baseRejectCount: prev?.rejected_proposals?.length || 0,
   };
+  cycle.aliases=(cycle.aliases||[]).filter(usableAlias);
   let sources = o.sources;
   let proposals: Row[] = (prev?.proposals || []).slice(0, cycle.baseCount);
   let rejectedRows: Row[] = (prev?.rejected_proposals || []).slice(0, cycle.baseRejectCount);

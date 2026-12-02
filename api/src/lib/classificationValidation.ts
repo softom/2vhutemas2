@@ -5,6 +5,7 @@ import {sourceQuality} from './sourceEvidence.ts';
 export const AXES={art_epochs:'Эпоха / парадигма',form_method:'Метод формообразования',art_styles:'Направление / школа',morphological_trait:'Морфологический признак'};
 export const RELATIONS=['classification_membership','influence','classification_citation','classification_trait','classification_negation'];
 export const normalized=(s:unknown)=>String(s||'').normalize('NFC').replace(/\s+/g,' ').trim();
+const stripRefs=(s:string)=>s.replace(/\[\d{1,4}\]/g,'').replace(/\s+/g,' ').trim();
 export function resolveConcept(raw:any,catalog:any[]){
  return raw.concept_id==null?matchCandidateConcept(raw.candidate_name,raw.axis,catalog):catalog.find(c=>Number(c.id)===Number(raw.concept_id));
 }
@@ -12,7 +13,7 @@ export function negationEvidence(raw:any,quote:string){
  if(raw.relation!=='classification_negation')return null;
  const e=raw.negation_evidence;
  const clause=normalized(e?.clause),subject=normalized(e?.object_words),predicate=normalized(e?.denial_words);
- if(e?.subject_kind!=='building_or_part'||!subject||!predicate||subject===predicate||!clause.includes(subject)||!clause.includes(predicate)||!quote.includes(clause)||/[.!?;]\s+\p{L}/u.test(clause)){
+ if(e?.subject_kind!=='building_or_part'||!subject||!predicate||subject===predicate||!clause.includes(subject)||!clause.includes(predicate)||!stripRefs(quote).includes(stripRefs(clause))||/[.!?;]\s+\p{L}/u.test(clause)){
   throw new Error('Для отрицания нужна прямая фраза источника об объекте или его части. Принадлежность автора к группе и отсутствие упоминания недостаточны.');
  }
  return {subject_kind:'building_or_part',clause,object_words:subject,denial_words:predicate};
@@ -21,7 +22,7 @@ export function discreteEvidence(raw:any,concept:any,quote:string){
  const proof=raw.discrete_evidence;
  if(!proof||!['named','criterion'].includes(proof.basis))throw Error('Не указано основание для эпохи или стиля');
  const phrase=normalized(proof.phrase);
- if(phrase.length<3||!quote.includes(phrase))throw Error('Основание отсутствует в дословной цитате');
+ if(phrase.length<3||!stripRefs(quote).includes(stripRefs(phrase)))throw Error('Основание отсутствует в дословной цитате');
  if(proof.basis==='criterion'){
   const criterion=normalized(proof.criterion);
   if(!concept||criterion.length<12||!normalized(concept.definition).includes(criterion)||/^(?:не |отличие)/iu.test(criterion))throw Error('Нужен точный положительный критерий определения');
@@ -88,7 +89,16 @@ export function attributionFromFragment(raw:any,fragments:any[]){
  function locate(f:any){
   const text=normalized(f.text),exact=text.indexOf(requested);
   const at=exact>=0?exact:typography(text).indexOf(needle);
-  return at<0?null:{fragment_id:f.fragment_id,excerpt:text.slice(at,at+requested.length)};
+  if(at>=0)return {fragment_id:f.fragment_id,excerpt:text.slice(at,at+requested.length)};
+  // Map the citation-free comparison back to a literal range in this fragment.
+  const offsets:number[]=[];let clean="";
+  for(const m of typography(text).matchAll(/\[\d{1,4}\]|[\s\S]/g)){
+   if(m[0].length>1 || (m[0]===" " && clean.endsWith(" ")))continue;
+   clean+=m[0];offsets.push(m.index!);
+  }
+  const key=stripRefs(needle),start=clean.indexOf(key);
+  if(key.length<12 || start<0 || clean.indexOf(key,start+1)>=0)return null;
+  return {fragment_id:f.fragment_id,excerpt:text.slice(offsets[start],offsets[start+key.length-1]+1)};
  }
  let match=locate(fragment);
  if(!match){

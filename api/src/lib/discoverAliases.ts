@@ -1,5 +1,9 @@
 import { objectNameMatcher } from "./researchBudget.ts";
 type Source = Record<string, any>;
+export function usableAlias(name:string) {
+  const repeated=name.trim().match(/^(.{4,}?)\p{Script=Han}+\1$/iu);
+  return !repeated;
+}
 export function discoverAliases(sources: Source[], names: string[]) {
   const words = (s: string) =>
     s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
@@ -25,7 +29,7 @@ export function discoverAliases(sources: Source[], names: string[]) {
         const name = m[0].replace(/^(?:Category:|Archnet Site |The )/, "").trim();
         const parts = words(name), key = parts.join(" ");
         if (
-          /\p{Ll}\p{Lu}|Wikipedia|Wikimedia|FoundationCapacity/u.test(name) ||
+          !usableAlias(name) || /\p{Ll}\p{Lu}|Wikipedia|Wikimedia|FoundationCapacity/u.test(name) ||
           /^[^ ]+ in [^ ]+$/i.test(name) || parts.length < 2 || known.has(key) || !parts.some((w) =>
             anchors.has(w)
           ) || parts.every((w) => anchors.has(w))

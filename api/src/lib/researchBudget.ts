@@ -16,8 +16,13 @@ export function objectNameMatcher(names:string[]){
  }).map(nameKey).filter(k=>k.length>=3))].map(k=>k.split(' '));
  return (raw:string)=>{
   if(!variants.length)return true;
-  const text=nameKey(raw), words=new Set(text.split(' '));
-  return variants.some(v=>v.every(w=>/\p{Script=Han}/u.test(w)?text.includes(w):words.has(w)));
+  const words=nameKey(raw).split(' ');
+  return variants.some(v=>{
+   const matches=(token:string,name:string)=>/\p{Script=Han}/u.test(name)?token.includes(name):token===name;
+   const width=v.length+3;
+   return words.some((token,i)=>v.some(w=>matches(token,w)) &&
+    v.every(w=>words.slice(i,i+width).some(t=>matches(t,w))));
+  });
  };
 }
 export function competingOffice(source:any,authors:string[]):string|undefined{
@@ -47,7 +52,7 @@ export function analysisPlan(sources:any[],set:any,names:string[]=[],depth:Depth
  const relevant=usable.filter(s=>{
   const office=style?competingOffice(s,set.researchAuthors||[]):undefined;
   if(office){exclusions.push({url:s.source_url,office});return false}
-  return matchesObject([s.source_title,s.source_excerpt,s.source_text].filter(Boolean).join(' '));});
+  return [s.source_title,s.source_excerpt,s.source_text].some(text=>text && matchesObject(text));});
  const chunkSize=set.code==='style_solutions'?40000:30000;
  const limit=Math.min(maxChars,maxCalls*chunkSize);
  const inputChars=relevant.reduce((sum,s)=>sum+String(s.source_text||s.source_excerpt).length,0);
