@@ -274,7 +274,10 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
     else {
       const owner=new Map<string,string>();
       for(const key of keys)for(const id of state.active[key])owner.set(id,key);
-      const selection=await signalSelection(state,[...owner.keys()],params);
+      const hidden=new Set((await names(base+"/inbox/story-hidden")).filter(f=>f.isFile).map(f=>f.name));
+      const showHidden=params.get("hidden")==="1";
+      const ids=[...owner].filter(([,story])=>showHidden || !hidden.has(story+".json")).map(([id])=>id);
+      const selection=await signalSelection(state,ids,params);
       const selectedSignals=new Map(selection.signals.map(s=>[s.uid,s]));
       const members:Record<string,string[]>={};
       const stories:string[]=[];
@@ -283,7 +286,7 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         if(!members[key]){members[key]=[];stories.push(key);}
         members[key].push(signal.uid);
       }
-      const filter=selection.tabs+selection.filters;
+      const filter=selection.tabs+selection.filters+'<label><input data-show-hidden type="checkbox" '+(showHidden?'checked':'')+'> Показать скрытое</label>';
       const siteIds=[...new Set<string>(stories.flatMap(k=>members[k].flatMap((id:string)=>(state.relations?.[id]?.site||[]).map((v:any)=>String(v.uid)))))]
         .filter(id=>/^\d+$/.test(id));
       const pages=siteIds.length ? await sql`select id::text,slug from app.entities where status='published' and id=any(${siteIds}::bigint[])` : [];
@@ -399,7 +402,10 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         }
         const summary=total>1?'<p>Материалы истории · '+Array.from(materials.values()).join(' · ')+'</p>':'';
         const single=members[k].length===1 && state.signals[members[k][0]]?.at(-1)?.data.event===title;
-        const recommend=recommended.has(k+".json")?"Рекомендовано к выбору":command("Рекомендовать к выбору","recommend");
+        const isHidden=hidden.has(k+".json");
+        const recommend='<div class="story-decisions">'+
+          (recommended.has(k+".json")?'<button disabled>Рекомендовано к выбору</button>':command("Рекомендовать к выбору","recommend"))+
+          command(isHidden?"Вернуть в ленту":"Скрыть",isHidden?"restore":"hide")+'</div>';
         if(total>1){
           const story=state.stories[k].at(-1);
           const d=summaries[k];
@@ -411,11 +417,11 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           const methods=[...new Set(evs.map(e=>e.extraction_method))];
           const stripe=signalStripe(selection.colors.get(category)||"",scores.length?Math.max(...scores):null,
             methods.length===1?String(methods[0]):"mixed",total+" · "+(selection.names.get(category)||""));
-          return '<article style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem;border:1px solid #cdbfae;padding:1rem">'+stripe+
+          return '<article class="swipe-story" style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem;border:1px solid #cdbfae;padding:1rem">'+stripe+
             '<div>'+strategy+'<h3>'+esc(title)+'</h3><p>'+esc(text)+'</p>'+summary+recommend+
             '<details><summary>Исходные сигналы ('+total+')</summary>'+sections.join("<hr>")+command("Разделить","split")+'</details></div></article>';
         }
-        return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
+        return '<article class="swipe-story" style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
           '<div>'+strategy+'</div><h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(members[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+recommend+summary+sections.join("")+(total>1?command('Разделить','split'):'')+'</article>';
       }));
       const cards=new Map(stories.map((story,i)=>[story,rows[i]]));

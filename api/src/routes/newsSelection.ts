@@ -132,6 +132,24 @@ selection.get("/preview", async (c) => {
       await selectionCardsHtml() + "</main></html>",
   );
 });
+selection.post("/visibility/:id", async c => {
+  const actor=permit(c.get("principal"),"edit").contributorId;
+  const id=c.req.param("id"), body=await c.req.json();
+  if(!uuid.test(id) || typeof body.hidden!=="boolean")throw new ApiError("validation_failed","Некорректная команда видимости");
+  const state=await read<State|null>(stage+"/stage2.json",null);
+  if(!state?.active[id] || state.stories[id].at(-1)?.version!==body.version)
+    throw new ApiError("validation_failed","История изменилась. Обновите страницу.");
+  const dir=root+"/inbox/story-hidden", path=dir+"/"+id+".json";
+  if(body.hidden){
+    await Deno.mkdir(dir,{recursive:true});
+    const tmp=dir+"/"+crypto.randomUUID()+".tmp";
+    await Deno.writeTextFile(tmp,JSON.stringify({story:id,version:body.version,actor,at:new Date().toISOString()}));
+    await Deno.rename(tmp,path);
+  }else{
+    try{await Deno.remove(path);}catch(e){if(!(e instanceof Deno.errors.NotFound))throw e;}
+  }
+  return c.json({hidden:body.hidden});
+});
 selection.post("/recommend/:id", async c => {
   const actor = permit(c.get("principal"), "edit").contributorId;
   const id = c.req.param("id");
