@@ -51,9 +51,11 @@ interface Event {
 }
 interface Row {
   recommended?: boolean;
+  synopsis?: string;
   story: Story;
   history: Event[];
   sources: {
+    signalUid: string;
     title: string;
     access: string;
     urls: string[];
@@ -99,7 +101,7 @@ function Card(
       <ul>
         {row.sources.map((s, i) => (
           <li key={i}>
-            {s.title} · {s.science?.shelf}{" "}
+            <a href={"/robot/pipeline/signals?uid="+encodeURIComponent(s.signalUid)}>{s.title}</a> · {s.science?.shelf}{" "}
             {s.science?.is_oa === true ? "· OA" : ""} · {s.access === "full"
               ? "Полный текст"
               : s.access === "abstract_only"
@@ -256,6 +258,7 @@ function Card(
           В отдельном окне
         </button>
       </header>
+      {row.synopsis && <p>{row.synopsis}</p>}
       <details id={profile}>
         <summary>Карточка</summary>
         {!popup && content}

@@ -16,6 +16,7 @@ interface Argument {
   text: string;
 }
 interface Story {
+  inputs: {uid:string;version:number}[];
   uid: string;
   version: number;
   data: { category_uid: string; summary: string; arguments: Argument[] };
@@ -69,6 +70,7 @@ function current(state: State, id: string) {
   const story = state.stories[id].at(-1)!;
   const sources = state.active[id].map((key) => ({
     ...state.evidence[key],
+    signalUid:key,
     science: state.signals[key].at(-1)?.data.science,
   }));
   return { story, sources };
@@ -149,9 +151,12 @@ selection.get("/", async (c) => {
   const categories =
     await sql`select id,short_title,color from app.news_categories where is_active order by sort_order,id`;
   const state = await read<State | null>(stage + "/stage2.json", null);
+  const summaries=await read<Record<string,{inputs:Story["inputs"];summary:string}>>(stage+"/story-summaries.json",{});
   const rows = await Promise.all(
     Object.keys(state?.active ?? {}).map(async (id) => ({
       ...current(state!, id),
+      synopsis: summaries[id] && JSON.stringify(summaries[id].inputs)===JSON.stringify(state!.stories[id].at(-1)!.inputs)
+        ? summaries[id].summary : undefined,
       recommended: !!await read(root+"/inbox/story-recommendations/"+id+".json",null),
       history: (await read<Entry[]>(memory + "/" + id + ".json", [])).map((x) => x.event),
     })),
