@@ -156,7 +156,10 @@ const TRAITS: Fixture[] = [
 function link(fixture: Fixture, index: number, axis: string, role: string, roleId: string) {
   return {
     id: index,
-    other_id: fixture.id,
+    // Идентификатор связи приходит из драйвера `bigint` — фикстура повторяет
+    // боевой тип, иначе стенд не поймает расхождение с реестром оси (UID
+    // в реестре — число).
+    other_id: BigInt(fixture.id),
     other_type_id: axis,
     other_type_code: axis,
     other_title: fixture.title,

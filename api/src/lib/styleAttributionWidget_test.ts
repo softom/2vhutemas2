@@ -735,6 +735,37 @@ Deno.test("the method radar holds every method of the axis, the empty ones inclu
   if (!methods.includes("style-radar-stage--dense")) throw Error("нет плотной раскладки");
 });
 
+Deno.test("a link whose id came as bigint still meets the registry of the axis", () => {
+  // Идентификатор связи приходит из драйвера `bigint`, а UID в реестре —
+  // число: без приведения типа метод показался бы дважды — пустым и найденным.
+  const link = {
+    id: 1, other_id: 3347n, other_type_code: "form_method",
+    other_title: "Знаково-символический / семиотический метод", other_slug: "classification-symbolic",
+    role: "classification_trait", role_id: "trait", role_title: "Признак",
+    concept_icon: "method_symbolic", concept_color: "#8A4557",
+    citations: [{ source_entity_id: 1, source_slug: "s", source_title: "И", zone: "" }],
+  };
+  const set = {
+    id: "d", code: "style_solutions", title: "Стили", fields: [], links: [link],
+  } as unknown as PublicRelationSet;
+  const html = styleAttributionWidgetHtml(set, null, 3667);
+  const methods = (html.split('data-axis="form_method"')[1] ?? "").split(
+    'data-axis="morphological_trait"',
+  )[0] ?? "";
+  const dots = methods.match(/class="chart-radar-dot"/g) ?? [];
+  if (dots.length !== 10) throw Error(`вершин ${dots.length}`);
+  // Понятие из реестра одно: десять вершин, а не десять плюс лишняя.
+  const nodes = methods.match(/class="style-radar-node"/g) ?? [];
+  if (nodes.length !== 10) throw Error(`узлов ${nodes.length}`);
+  // Найденный метод ненулевой: голоса пришли по связи, а название — из связи.
+  if (!methods.includes("Знаково-символический / семиотический метод")) {
+    throw Error("название понятия из связи потерялось");
+  }
+  if (!/class="chart-radar-dot" cx="50\.00" cy="50\.00"[^>]*data-chart-key="concept-3344"/.test(methods)) {
+    throw Error("нулевой метод не в центре");
+  }
+});
+
 Deno.test("traits keep every layer of the registry, the empty ones included", () => {
   const set = diagramSet();
   const html = styleAttributionWidgetHtml(set as unknown as PublicRelationSet, null, 3667);

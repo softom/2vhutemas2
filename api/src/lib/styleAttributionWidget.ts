@@ -114,7 +114,7 @@ interface AxisConceptView {
 /** Понятие из связей карточки — в общем виде. */
 function conceptView(concept: AxisConcept): AxisConceptView {
   return {
-    uid: concept.link.other_id,
+    uid: Number(concept.link.other_id),
     slug: concept.link.other_slug,
     title: concept.link.other_title,
     icon: concept.link.concept_icon ?? "",
@@ -132,9 +132,13 @@ function conceptView(concept: AxisConcept): AxisConceptView {
  * даже если в карточке они не упомянуты (решение пользователя 02.12.2026:
  * «выводим все вершины в круговой диаграмме»). Понятие вне реестра
  * дописывается следом — кольцо и радар не теряют ни одного найденного метода.
+ *
+ * Идентификатор связи приходит из драйвера `bigint`, а в реестре UID — число:
+ * без приведения типа понятие не сопоставилось бы с реестром, и метод показался
+ * бы дважды — пустым (из реестра) и найденным (из связей).
  */
 function methodViews(concepts: AxisConcept[]): AxisConceptView[] {
-  const linked = new Map(concepts.map((c) => [c.link.other_id, c]));
+  const linked = new Map(concepts.map((c) => [Number(c.link.other_id), c]));
   const views: AxisConceptView[] = [];
   const known = new Set<number>();
   for (const method of METHOD_CONCEPTS) {
@@ -152,7 +156,7 @@ function methodViews(concepts: AxisConcept[]): AxisConceptView[] {
     });
   }
   for (const concept of concepts) {
-    if (known.has(concept.link.other_id)) continue;
+    if (known.has(Number(concept.link.other_id))) continue;
     views.push(conceptView(concept));
   }
   return views;
