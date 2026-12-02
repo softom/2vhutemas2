@@ -846,8 +846,8 @@ function valueText(value: CardValue): string {
  * Схема адреса — в `valueLinks.ts`.
  */
 export function valueLink(value: CardValue): string | null {
-  if (value.value_type === "color" && /^#[0-9a-f]{6}$/i.test(value.text_value ?? "")) return `<span role="img" aria-label="Цвет ${value.text_value}" style="display:inline-block;width:2em;height:1em;border:1px solid currentColor;background:${value.text_value}"></span>`;
-  if (value.value_type === "pictogram" && hasConceptIcon(value.text_value)) return `<span role="img" aria-label="${escapeHtml(value.title)}">${conceptIconSvg(value.text_value, undefined, { size: 28 })}</span>`;
+  if (value.value_type === "color" && /^#[0-9a-f]{6}$/i.test(value.text_value ?? "")) return `<span role="img" aria-label="Цвет ${value.text_value}" style="display:inline-block;width:4em;height:4em;box-sizing:border-box;border-radius:50%;border:1px solid currentColor;background:${value.text_value}"></span>`;
+  if (value.value_type === "pictogram" && hasConceptIcon(value.text_value)) return `<span role="img" aria-label="${escapeHtml(value.title)}">${conceptIconSvg(value.text_value, undefined, { size: 84 })}</span>`;
   if (value.value_type !== "text") return null;
   return valueLinkHtml(value.text_value);
 }
