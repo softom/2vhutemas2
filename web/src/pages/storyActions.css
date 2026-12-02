@@ -4,3 +4,4 @@
 .swipe-story { touch-action:pan-y pinch-zoom; transition:transform .12s ease; }
 .swipe-story[hidden] { display:none !important; }
 @media(prefers-reduced-motion:reduce){.swipe-story {transition:none;}}
+.story-stack { overflow-x:clip; overflow-anchor:none; }

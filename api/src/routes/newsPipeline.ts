@@ -275,8 +275,10 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
       const owner=new Map<string,string>();
       for(const key of keys)for(const id of state.active[key])owner.set(id,key);
       const hidden=new Set((await names(base+"/inbox/story-hidden")).filter(f=>f.isFile).map(f=>f.name));
+      const recommended=new Set((await names(base+"/inbox/story-recommendations")).map(f=>f.name));
+      const showRecommended=params.get("recommended")==="1";
       const showHidden=params.get("hidden")==="1";
-      const ids=[...owner].filter(([,story])=>showHidden || !hidden.has(story+".json")).map(([id])=>id);
+      const ids=[...owner].filter(([,story])=>(showHidden || !hidden.has(story+".json")) && (showRecommended || !recommended.has(story+".json"))).map(([id])=>id);
       const selection=await signalSelection(state,ids,params);
       const selectedSignals=new Map(selection.signals.map(s=>[s.uid,s]));
       const members:Record<string,string[]>={};
@@ -286,7 +288,7 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         if(!members[key]){members[key]=[];stories.push(key);}
         members[key].push(signal.uid);
       }
-      const filter=selection.tabs+selection.filters+'<label><input data-show-hidden type="checkbox" '+(showHidden?'checked':'')+'> Показать скрытое</label>';
+      const filter=selection.tabs+selection.filters+'<label><input data-show-hidden type="checkbox" '+(showHidden?'checked':'')+'> Показать скрытое</label> <label><input data-show-recommended type="checkbox" '+(showRecommended?'checked':'')+'> Показать рекомендованное</label>';
       const siteIds=[...new Set<string>(stories.flatMap(k=>members[k].flatMap((id:string)=>(state.relations?.[id]?.site||[]).map((v:any)=>String(v.uid)))))]
         .filter(id=>/^\d+$/.test(id));
       const pages=siteIds.length ? await sql`select id::text,slug from app.entities where status='published' and id=any(${siteIds}::bigint[])` : [];
@@ -325,7 +327,6 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         }
       }
       const summaries=await read(base+"/state/stage2/story-summaries.json").catch(e=>{if(e instanceof Deno.errors.NotFound)return {};throw e;});
-      const recommended=new Set((await names(base+"/inbox/story-recommendations")).map(f=>f.name));
       const rows=await Promise.all(stories.map(async k=>{
         function command(label:string,action:string,ids:string[]=[],other?:string){
           const payload={action,story:k,expected:state.stories[k].at(-1).version,members:ids,other,other_version:other?state.stories[other].at(-1).version:undefined};
