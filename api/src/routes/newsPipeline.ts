@@ -79,8 +79,9 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     (!keyword || keywords(s).some(tag=>normalize(tag)===normalize(keyword))));
   const now=Date.now();
   const recent=(s:any,hours:number)=>{const age=now-Date.parse(s.received);return age>=0 && age<=hours*3600000;};
-  const period=params.get("hours");
-  const signals=matching.filter(s=>period==="1" || period==="24" ? recent(s,Number(period)) : true)
+  const periods=[["","За всё время"],["168","За неделю"],["24","За сутки"],["12","За 12 часов"],["6","За 6 часов"],["1","За час"]];
+  const period=periods.find(([hours])=>hours===params.get("hours"))?.[0]||"";
+  const signals=matching.filter(s=>!period || recent(s,Number(period)))
     .sort((a,b)=>(sort==="interest" ? (b.interest??-1)-(a.interest??-1) : 0)||Date.parse(b.received)-Date.parse(a.received)||a.uid.localeCompare(b.uid));
   const tabs=choices("Способ извлечения","view",[["all","Все ("+ids.length+")"],["signals","Сигналы LLM ("+modelCount+")"],["rules","По правилам ("+(ids.length-modelCount)+")"]],view);
   const pages=Math.max(1,Math.ceil(signals.length/25));
@@ -97,7 +98,7 @@ async function signalCards(state:Record<string,any>, ids:string[], params:URLSea
     });
     return '<nav class="pipeline-menu" aria-label="'+esc(label)+'"><strong>'+esc(label)+'</strong> '+links.join(" ")+'</nav>';
   }
-  const filters=choices("Поступили","hours",[["","За всё время"],["1","За час"],["24","За сутки"]],period || "")+
+  const filters=choices("Поступили","hours",periods,period)+
     choices("Категория","category",[["","Все категории"],...names.entries()].map(pair=>[...pair]),category)+
     choices("Tier источника","tier",[["","Все уровни"],["1","Tier 1"],["2","Tier 2"],["3","Tier 3"]],tier)+
     choices("Сортировка","sort",[["interest","По важности"],["recent","По времени поступления"]],sort)+
