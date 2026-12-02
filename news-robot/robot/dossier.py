@@ -138,19 +138,25 @@ def build(root, entry, actor, version, folder, fetcher):
     state = read(state_path) if state_path.exists() else {}
     signals = state.get("signals", {})
     urls = [s for s in event["data"]["evidence_snapshot"] if s.startswith(("http://", "https://"))]
+    source_signals = []
     for sr in story["inputs"]:
         signal = next((s for s in signals.get(sr["uid"], []) if s["version"] == sr["version"]), None)
         if not signal:
             gaps.append("Версия сигнала недоступна: " + sr["uid"])
             continue
+        origin = dict(**ref(signal), title=signal["data"]["event"], findings=[])
+        source_signals.append(origin)
         if signal["data"].get("doi"):
             dois.add(signal["data"]["doi"])
         for src in signal["inputs"]:
             path = (
                 root / ".state/findings" / str(UUID(src["uid"])) / str(int(src["version"])) / "finding.json"
             )
+            finding_ref = dict(src)
+            origin["findings"].append(finding_ref)
             if path.exists():
                 d = read(path)["data"]
+                finding_ref["url"] = d["url"]
                 cited_urls.extend(d.get("urls", []))
                 role = signal["data"]["source_role"]
                 locator = f"Находка {src['uid']} v{src['version']}"
@@ -347,6 +353,7 @@ def build(root, entry, actor, version, folder, fetcher):
         at=datetime.now(timezone.utc).isoformat(),
         operation_uid=uid("build", event["operation_uid"], version),
         data=dict(
+            source_signals=source_signals,
             archive_uids=sorted(archive_ids),
             evidence=evidence,
             claims=claims,

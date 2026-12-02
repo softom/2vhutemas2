@@ -23,6 +23,7 @@ interface View {
   bundle: {
     record: Version<
       {
+        source_signals?: {uid:string;version:number;title:string;findings:{uid:string;version:number;url?:string}[]}[];
         claims: Claim[];
         evidence: Evidence[];
         questions: string[];
@@ -137,6 +138,14 @@ export default function NewsAnalysis(
     <main className="robot">
       <Link to="/robot/selection">← К выбору новостей</Link>
       <h1>Досье и Анализ редактора</h1>
+      {!!d.data.source_signals?.length && <section>
+        <h2>Сигналы истории ({d.data.source_signals.length})</h2>
+        <ul>{d.data.source_signals.map(signal=><li key={signal.uid}>
+          <a href={"/robot/pipeline/signals?uid="+encodeURIComponent(signal.uid)}>{signal.title}</a>
+          {signal.findings.map(f=><span key={f.uid+"-"+f.version}> · <a href={"/robot/pipeline/findings?uid="+encodeURIComponent(f.uid)+"&version="+f.version}>Находка, версия {f.version}</a>
+            {f.url && /^https?:\/\//i.test(f.url) && <> · <a href={f.url}>Исходная публикация</a></>}</span>)}
+        </li>)}</ul>
+      </section>}
       <button
         disabled={dirty || busy}
         onClick={() => {
