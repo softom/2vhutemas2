@@ -102,6 +102,7 @@ def consolidate(state, actor, operation=None):
     groups = defaultdict(list)
     index = corpora.Index(items)
     confirmed = defaultdict(set)
+    distinct = defaultdict(set)
     for key, edge in state.get("source_edges", {}).items():
         if key not in items or edge.get("status") != "read" or edge.get("finding") not in state["signals"][key][-1]["inputs"]:
             continue
@@ -111,11 +112,12 @@ def consolidate(state, actor, operation=None):
                 confirmed[other].add(key)
     for decision in state.get("event_pairs", []):
         a, b = decision["pair"]
-        if decision["kind"] == "signal" and decision["verdict"] == "same_event" and all(
+        if decision["kind"] == "signal" and decision["verdict"] in ("part_of", "same_event") and all(
             k in items and state["signals"][k][-1]["version"] == v for k, v in zip((a, b), decision["versions"])
         ):
-            confirmed[a].add(b)
-            confirmed[b].add(a)
+            target = distinct if decision["verdict"] == "part_of" else confirmed
+            target[a].add(b)
+            target[b].add(a)
     # Contract identity edges before comparing headlines. A feature from the
     # same announcement need not independently match every other account.
     leaders = {k:k for k in items}
@@ -141,7 +143,7 @@ def consolidate(state, actor, operation=None):
     for k in items:
         components[leader(k)].append(k)
     def compatible(a, b):
-        return leader(a) == leader(b) or corpora.compare(items[a], items[b])
+        return b not in distinct[a] and (leader(a) == leader(b) or corpora.compare(items[a], items[b]))
     assigned = {}
     # Preserve established story UIDs; a new publication cannot rename the earlier story.
     for key in sorted(items, key=lambda k: (k not in previous, k)):

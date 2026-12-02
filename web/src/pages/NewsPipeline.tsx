@@ -37,6 +37,11 @@ export function NewsPipeline({manageSources}:{manageSources:boolean}) {
       const data=JSON.parse(button.dataset.command!);
       if(data.action==="split")data.members=Array.from(button.closest("article")!.querySelectorAll<HTMLInputElement>("input[data-member]:checked"),input=>input.value);
       button.disabled=true;
+      if(data.action==="recommend"){
+        await request("/news-robot/selection/recommend/"+encodeURIComponent(data.story),{method:"POST",body:JSON.stringify({version:data.expected})});
+        button.textContent="Рекомендовано к выбору";
+        return;
+      }
       await request("/news-robot/story-commands",{method:"POST",body:JSON.stringify(data)});
       if(status)status.textContent="Принято. Робот применит изменение при следующем запуске.";
     }catch(e){button.disabled=false;if(status)status.textContent=String(e);}

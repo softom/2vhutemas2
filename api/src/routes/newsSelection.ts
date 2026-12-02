@@ -130,6 +130,21 @@ selection.get("/preview", async (c) => {
       await selectionCardsHtml() + "</main></html>",
   );
 });
+selection.post("/recommend/:id", async c => {
+  const actor = permit(c.get("principal"), "edit").contributorId;
+  const id = c.req.param("id");
+  const body = await c.req.json();
+  const state = await read<State|null>(stage+"/stage2.json",null);
+  if(!uuid.test(id) || !state?.active[id] || state.stories[id].at(-1)?.version!==body.version)
+    throw new ApiError("validation_failed","История изменилась. Обновите страницу.");
+  const dir=root+"/inbox/story-recommendations";
+  await Deno.mkdir(dir,{recursive:true});
+  const path=dir+"/"+id+".json";
+  const tmp=dir+"/"+crypto.randomUUID()+".tmp";
+  await Deno.writeTextFile(tmp,JSON.stringify({story:id,version:body.version,actor,at:new Date().toISOString()}));
+  try { await Deno.link(tmp,path); } catch(e){if(!(e instanceof Deno.errors.AlreadyExists))throw e;} finally {await Deno.remove(tmp);}
+  return c.json({recommended:true});
+});
 selection.get("/", async (c) => {
   const categories =
     await sql`select id,short_title,color from app.news_categories where is_active order by sort_order,id`;
@@ -137,10 +152,12 @@ selection.get("/", async (c) => {
   const rows = await Promise.all(
     Object.keys(state?.active ?? {}).map(async (id) => ({
       ...current(state!, id),
+      recommended: !!await read(root+"/inbox/story-recommendations/"+id+".json",null),
       history: (await read<Entry[]>(memory + "/" + id + ".json", [])).map((x) => x.event),
     })),
   );
   c.header("Cache-Control", "private, no-store");
+  rows.sort((a,b)=>Number(b.recommended)-Number(a.recommended));
   return c.json({ categories, rows, queueReady: state !== null });
 });
 selection.get("/history", async (c) => {

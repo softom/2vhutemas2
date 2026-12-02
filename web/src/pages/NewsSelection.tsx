@@ -50,6 +50,7 @@ interface Event {
   };
 }
 interface Row {
+  recommended?: boolean;
   story: Story;
   history: Event[];
   sources: {
@@ -227,7 +228,7 @@ function Card(
       style={{ "--category-color": color } as CSSProperties}
     >
       <header>
-        <strong>{story.data.summary}</strong> ·{" "}
+        {row.recommended && <strong>Рекомендовано редактором · </strong>}<strong>{story.data.summary}</strong> ·{" "}
         {last ? actions[last.data.action] : "Ожидает выбора"}{" "}
         {row.sources.some((s) => s.score != null) && (
           <span>{Math.max(...row.sources.map((s) => s.score ?? 0))}/100</span>

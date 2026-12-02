@@ -36,7 +36,7 @@ function signalStripe(rawColor:string, interest:number|null, method:string|null,
     const channels=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
     const ink=0.2126*channels[0]+0.7152*channels[1]+0.0722*channels[2]>0.179?"#000":"#fff";
     const priority=interest===null?"без оценки":interest+"/100";
-    const label=method==="llm"?"LLM":method==="rules"?"Правило":"Метод неизвестен";
+    const label=method==="llm"?"LLM":method==="rules"?"Правило":method==="mixed"?"LLM и правило":"Метод неизвестен";
     return '<div style="background:'+color+';color:'+ink+';writing-mode:vertical-rl;text-align:start;padding:.65rem .25rem;font-weight:700">'+
       (category?esc(category)+' · ':"")+label+' · Приоритет · '+priority+'</div>';
 }
@@ -321,6 +321,8 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           const linked=developments.get(story)??new Set<string>();linked.add(b);developments.set(story,linked);
         }
       }
+      const summaries=await read(base+"/state/stage2/story-summaries.json").catch(e=>{if(e instanceof Deno.errors.NotFound)return {};throw e;});
+      const recommended=new Set((await names(base+"/inbox/story-recommendations")).map(f=>f.name));
       const rows=await Promise.all(stories.map(async k=>{
         function command(label:string,action:string,ids:string[]=[],other?:string){
           const payload={action,story:k,expected:state.stories[k].at(-1).version,members:ids,other,other_version:other?state.stories[other].at(-1).version:undefined};
@@ -332,14 +334,15 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
         for(const partner of partners.get(k)||[])badges.push('<a href="'+signalUrl(state.active[partner][0])+'">Тренд · '+esc(state.stories[partner].at(-1).data.summary)+'</a>');
         const strategy=badges.filter(Boolean).join(' · ')||'Одиночный';
         const title=state.stories[k].at(-1).data.summary;
-        const sections=await Promise.all(members[k].map(async (id:string)=>{
+        const allMembers:string[]=state.active[k];
+        const sections=await Promise.all(allMembers.map(async (id:string)=>{
           const r=state.relations?.[id], signal=state.signals[id]?.at(-1);
           if(!signal)return "";
           const ev=state.evidence?.[id];
           const method=ev?.extraction_method || (ev?(ev.quote?"llm":"rules"):null);
           const category=signal.data.category_uid;
           const stripe=signalStripe(selection.colors.get(category)||"",selectedSignals.get(id)?.interest??null,method,selection.names.get(category)||"Категория не указана");
-          const section=(html:string)=>'<section style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem;margin-block:.75rem">'+stripe+'<div>'+html+'</div></section>';
+          const section=(html:string)=>total>1?html:'<section style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem;margin-block:.75rem">'+stripe+'<div>'+html+'</div></section>';
           const heading='<a href="'+signalUrl(id)+'">'+esc(signal.data.event)+'</a>';
           const intro=(members[k].length>1 || title!==signal.data.event?'<h4>Сигнал · '+heading+'</h4>':'')+
             (signal.data.synopsis?'<p>'+esc(signal.data.synopsis)+'</p>':'');
@@ -355,7 +358,7 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
             links.push('<a href="'+esc(edge.url)+'">Проверенная публикация · '+esc(edge.source||new URL(edge.url).hostname)+'</a>');
           }
           const controls=total>1?'<label><input type="checkbox" data-member value="'+esc(id)+'"> Выбрать для разделения</label> '+command("Открепить","detach",[id]):"";
-          const attached=controls+intro+(links.length?'<p><strong>Материалы сигнала</strong></p><ul>'+links.map(x=>'<li>'+x+'</li>').join("")+'</ul>':'');
+          const attached=controls+(total>1?heading:intro)+(links.length?'<p><strong>Материалы сигнала</strong></p><ul>'+links.map(x=>'<li>'+x+'</li>').join("")+'</ul>':'');
           if(!r || r.version!==signal.version)return section(attached);
           const candidates=new Map<string,{uid:string;title:string;kind:string;href:string;words:string[];score?:number}>();
           for(const method of ["keywords","vector"]){
@@ -375,13 +378,14 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
           if(!candidates.size)return section(attached);
           const counts=[0,0,0];
           const cards=await Promise.all(Array.from(candidates.values()).sort((a,b)=>points(b)-points(a)||a.title.localeCompare(b.title,"ru")).map(async v=>{
+            const partOf=(state.event_pairs||[]).some((p:any)=>p.verdict==="part_of" && p.pair.includes(id) && p.pair.includes(v.uid));
             const method=v.words.length?(Number.isFinite(v.score)?2:0):1;
             counts[method]++;
             const targets=v.kind==="Сигнал"?await origins(v.uid):[{url:v.href,domain:"2vhutemas.ru"}];
             const origin=targets.map(t=>'<a href="'+esc(t.url)+'">'+esc(t.domain)+'</a>').join(", ")||"источник не указан";
             return '<li style="list-style:none;border:1px solid #d6c9b8;background:#fffdf9;padding:.8rem 1rem;margin:0;overflow-wrap:anywhere">'+
             '<small>'+esc(v.kind)+' · Оценка связи '+points(v)+'/100</small><div style="font-weight:700"><a href="'+esc(v.href)+'">'+esc(v.title)+'</a></div>'+
-            '<div>Источник · '+origin+'</div><div>Способ поиска · '+["по ключу","по вектору","по ключу и вектору"][method]+'</div>'+
+            (partOf?'<div>Серия и отдельное событие</div>':'')+'<div>Источник · '+origin+'</div><div>Способ поиска · '+["по ключу","по вектору","по ключу и вектору"][method]+'</div>'+
             (v.words.length?'<div>Ключевые слова · '+v.words.map(esc).join(", ")+'</div>':'')+
             (Number.isFinite(v.score)?'<div>Векторная близость · '+v.score!.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+ '</div>':'')+(v.kind==='Сигнал' && owner.has(v.uid) && owner.get(v.uid)!==k?command('Объединить в событие','merge',[],owner.get(v.uid))+command('В тренд','trend',[],owner.get(v.uid)):'')+'</li>';
           }));
@@ -389,14 +393,30 @@ export async function pipelinePage(step:string,params:URLSearchParams, manage=fa
             '<ul style="display:grid;gap:.5rem;padding:0;margin:.65rem 0 0">'+cards.join('')+'</ul></details>');
         }));
         const materials=new Map<string,string>();
-        for(const member of members[k])for(const ref of state.signals[member].at(-1).inputs){
+        for(const member of allMembers)for(const ref of state.signals[member].at(-1).inputs){
           const finding=await loadFinding(ref);
           materials.set(ref.uid+"/"+ref.version,'<a href="/robot/pipeline/findings?uid='+encodeURIComponent(ref.uid)+'&amp;version='+Number(ref.version)+'">'+esc(finding?.title||"Находка")+'</a>');
         }
         const summary=total>1?'<p>Материалы истории · '+Array.from(materials.values()).join(' · ')+'</p>':'';
         const single=members[k].length===1 && state.signals[members[k][0]]?.at(-1)?.data.event===title;
+        const recommend=recommended.has(k+".json")?"Рекомендовано к выбору":command("Рекомендовать к выбору","recommend");
+        if(total>1){
+          const story=state.stories[k].at(-1);
+          const d=summaries[k];
+          const text=d && JSON.stringify(d.inputs)===JSON.stringify(story.inputs)?d.summary:
+            [...new Set(allMembers.map(id=>state.signals[id].at(-1).data.synopsis).filter(Boolean))].join(" ");
+          const category=story.data.category_uid;
+          const evs=allMembers.map(id=>state.evidence[id]);
+          const scores=evs.map(e=>e.interest).filter(Number.isFinite);
+          const methods=[...new Set(evs.map(e=>e.extraction_method))];
+          const stripe=signalStripe(selection.colors.get(category)||"",scores.length?Math.max(...scores):null,
+            methods.length===1?String(methods[0]):"mixed",total+" · "+(selection.names.get(category)||""));
+          return '<article style="display:grid;grid-template-columns:2rem minmax(0,1fr);gap:1rem;border:1px solid #cdbfae;padding:1rem">'+stripe+
+            '<div>'+strategy+'<h3>'+esc(title)+'</h3><p>'+esc(text)+'</p>'+summary+recommend+
+            '<details><summary>Исходные сигналы ('+total+')</summary>'+sections.join("<hr>")+command("Разделить","split")+'</details></div></article>';
+        }
         return '<article style="border:1px solid #cdbfae;background:#fffaf2;padding:clamp(.8rem,2vw,1.3rem);margin:0">'+
-          '<div>'+strategy+'</div><h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(members[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+summary+sections.join("")+(total>1?command('Разделить','split'):'')+'</article>';
+          '<div>'+strategy+'</div><h3 style="margin:0;overflow-wrap:anywhere">'+(single?'<a href="'+signalUrl(members[k][0])+'">'+esc(title)+'</a>':esc(title))+'</h3>'+recommend+summary+sections.join("")+(total>1?command('Разделить','split'):'')+'</article>';
       }));
       const cards=new Map(stories.map((story,i)=>[story,rows[i]]));
       const shown=new Set<string>();
