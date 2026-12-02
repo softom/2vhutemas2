@@ -94,6 +94,9 @@ def active_members(state):
 
 def consolidate(state, actor, operation=None):
     items = state["evidence"]
+    for key, (version, addresses) in state.get("publication_identity", {}).items():
+        if key in items and state["signals"][key][-1]["version"] == version:
+            items[key]["urls"] = addresses
     previous = active_members(state)
     prior_refs = {g: ref(s[-1]) for g, s in state["stories"].items()}
     groups = defaultdict(list)
