@@ -5,6 +5,7 @@ import { fillSectionPattern } from "./sectionPattern.ts";
 
 export const sectionPages = {
   "/objects": { id: "39ee9267-1a0e-4928-b608-24bf91f68102", widget: "record_compact", title: "Компактная запись" },
+  "/competitions": { id: "39ee9267-1a0e-4928-b608-24bf91f68107", widget: "record_compact", title: "Компактная запись" },
   "/authors": { id: "39ee9267-1a0e-4928-b608-24bf91f68103", widget: "record_compact", title: "Компактная запись" },
   "/about": { id: "39ee9267-1a0e-4928-b608-24bf91f68106", widget: "about_list", title: "Материалы о проекте" },
   "/lectures": { id: "39ee9267-1a0e-4928-b608-24bf91f68104", widget: "lecture_list", title: "Список лекций" },

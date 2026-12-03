@@ -108,7 +108,7 @@ entities.get("/", async (c: Context<AppEnv>) => {
   // фильтр по виду, «зрелищные здания» — ветвь ниже. Механизм один (Р-37).
   const type = resolveTypeCode(c.req.query("type"), c.req.query("kind"));
   const section = c.req.query("section");
-  const assigned = section === "objects" || section === "authors" ? await sectionLayout(section === "objects" ? "/objects" : "/authors") : null;
+  const assigned = section === "competitions" ? await sectionLayout("/competitions") : section === "objects" || section === "authors" ? await sectionLayout(section === "objects" ? "/objects" : "/authors") : null;
   const selection = assigned?.repeat_mode ? assigned : null;
   const objects = section === "objects" || c.req.query("scope") === "objects";
   const newest = objects && c.req.query("sort") !== "parameter";
@@ -169,9 +169,10 @@ entities.get("/", async (c: Context<AppEnv>) => {
            (select app.entity_type_subtree(t.code) from app.entity_types t where t.id=${selection?.filter_type_id ?? null}))
       and (${selection?.filter_text ?? null}::text is null or e.title_ru ilike '%'||${selection?.filter_text ?? null}||'%'
            or e.title_en ilike '%'||${selection?.filter_text ?? null}||'%')
+      and (${section === "competitions"} = false or e.type_id in (select app.entity_type_subtree('recurring_competition')))
       and (not ${objects} or (e.type_id in (select app.entity_type_subtree('what'))
            and e.type_id not in (select app.entity_type_subtree('news') union select app.entity_type_subtree('web_page')
-                             union select app.entity_type_subtree('quotation'))))
+                             union select app.entity_type_subtree('book') union select app.entity_type_subtree('article') union select app.entity_type_subtree('quotation'))))
       and (${archived} or e.status <> 'archived')
       and (not ${onlyArchived} or e.status = 'archived')
       and (${type}::text is null

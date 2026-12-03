@@ -208,7 +208,7 @@ pages.get("/api/v1/site-header", async (c) => {
   c.header("cache-control", "private, no-store");
   const principal = c.get("principal");
   const path = c.req.query("path")?.replace(/\/$/, "");
-  const section = path === "/authors" || path === "/objects" || path === "/lectures" || path === "/about" ? await sectionLayout(path) : null;
+  const section = path === "/competitions" || path === "/authors" || path === "/objects" || path === "/lectures" || path === "/about" ? await sectionLayout(path) : null;
   const frame = section?.explicit_card_slots ? {
     aboutSlots: path === "/about" ? listSlots(section,"about_list") : undefined,
     lectureSlots: path === "/lectures" ? listSlots(section,"lecture_list") : undefined,
@@ -422,6 +422,7 @@ const SECTIONS: Record<string, { branch: string; title: string; lead: string }> 
     title: "Проекты",
     lead: "Построенное и оставшееся на бумаге: смотрим на расчёт, чертёж и стремление.",
   },
+  "/competitions": { branch: "recurring_competition", title: "Регулярные конкурсы", lead: "Периодически проводимые архитектурные конкурсы и премии." },
   "/authors": { branch: "who", title: "Авторы", lead: "Люди, бюро и коллективы." },
   "/lectures": {
     branch: "learning",
@@ -548,12 +549,12 @@ for (const [path, section] of Object.entries(SECTIONS)) {
       return render(c, {status: 200, title: `${section.title} — ${site.name}`, description: section.lead, canonical: path,
         jsonLd: [listLd(path, section.title, items)], body: layout(`${content}<script type="application/json" id="lecture-initial">${seed}</script><script type="application/json" id="lecture-layout">${JSON.stringify(slots)}</script>`, assigned)});
     }
-    const sectionPath = path === "/objects" || path === "/authors" ? path : null;
+    const sectionPath = path === "/objects" || path === "/authors" || path === "/competitions" ? path : null;
     const assigned = sectionPath ? await sectionLayout(sectionPath) : null;
     if (sectionPath && (sectionPath === "/objects" || assigned?.repeat_mode)) {
       const params = new URL(c.req.url).searchParams;
       const size = assigned?.repeat_mode ? selectionSlots(assigned).period : assigned?.slots.length || 1;
-      const branch = sectionPath === "/objects" ? "what" : "who";
+      const branch = section.branch;
       const offset = Number(params.get("offset") ?? 0);
       if (!validSectionQuery(params, size)) return c.text("Некорректное продолжение выборки", 400);
       const group = CATALOG_GROUPS[branch]?.find(item => item.code === params.get("g"));
@@ -1709,7 +1710,7 @@ pages.get("/sitemap.xml", async (c) => {
     0,
   );
   const lastmod = (time: number) => new Date(time).toISOString().slice(0, 10);
-  const statics = ["/", "/news", "/objects", "/authors", "/lectures", "/about"].map((path) =>
+  const statics = ["/", "/news", "/objects", "/authors", "/competitions", "/lectures", "/about"].map((path) =>
     `<url><loc>${escapeHtml(absolute(path))}</loc>${
       newest ? `<lastmod>${lastmod(newest)}</lastmod>` : ""
     }</url>`

@@ -138,7 +138,7 @@ export function App() {
     try {
       const { html, footer, sectionFrame: frame, viewer: me } = await api.siteHeader(location.pathname);
       const path = location.pathname.replace(/\/$/, "");
-      if (path === "/authors" || path === "/objects" || path === "/lectures" || path === "/about") setSectionFrame(frame ? {path, ...frame, aboutSlots:frame.aboutSlots, lectureSlots: frame.lectureSlots} : null);
+      if (path === "/competitions" || path === "/authors" || path === "/objects" || path === "/lectures" || path === "/about") setSectionFrame(frame ? {path, ...frame, aboutSlots:frame.aboutSlots, lectureSlots: frame.lectureSlots} : null);
       setHeaderHtml(html);
       setFooterHtml(footer);
       // Кука нужна, чтобы браузер показывал приватные файлы в тегах изображений.
@@ -193,11 +193,11 @@ export function App() {
               title="О проекте"
               sub="Зачем создан 2ВХУТЕМАС, как устроен атлас и как связаться с проектом."
             />;
-  const reading = ["/", "/news", "/objects", "/authors", "/about", "/lectures", "/media"].includes(location.pathname.replace(/\/$/, "")) ||
+  const reading = ["/", "/news", "/objects", "/authors", "/competitions", "/about", "/lectures", "/media"].includes(location.pathname.replace(/\/$/, "")) ||
     (/^\/entities\/[^/]+$/.test(location.pathname) && location.pathname !== "/entities/new");
 
   return (
-    <div className="shell" data-editorial-catalog={["", "/news", "/objects", "/authors", "/media", "/lectures", "/about"].includes(location.pathname.replace(/\/$/, "")) || undefined}>
+    <div className="shell" data-editorial-catalog={["", "/news", "/objects", "/authors", "/competitions", "/media", "/lectures", "/about"].includes(location.pathname.replace(/\/$/, "")) || undefined}>
       {splash && <Splash onDone={hideSplash} />}
       {reading && <div className="through" aria-hidden="true" />}
       {reading && <div className="through-marks" aria-hidden="true" />}
@@ -270,6 +270,8 @@ export function App() {
               />
             }
           />
+          <Route path="/competitions" element={<Catalog canCreate={can("create_delete")} branch="recurring_competition"
+            title="Регулярные конкурсы" sub="Периодически проводимые архитектурные конкурсы и премии." />} />
           <Route path="/entities/new" element={<EntityEditor mode="create" />} />
           <Route path="/entities/:id" element={<PublicEntityPage />} />
           <Route path="/entities/:id/edit" element={!viewer ? <p className="notice">Проверяем права…</p> : can("edit") ? <EntityEditor mode="edit" /> : <p className="error">Недостаточно прав для редактирования.</p>} />

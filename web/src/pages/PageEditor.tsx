@@ -73,7 +73,7 @@ function Workspace({page,typeId,catalog,onCreated,onAssigned}: {page: Page; type
     api.parameterSets().then(r=>{if(active)setSets(r.items)}).catch(e=>{if(active)setError(e.message)});
     return ()=>{active=false};
   },[]);
-  const sourceRoot = page.id === "39ee9267-1a0e-4928-b608-24bf91f68105" ? catalog.types.find(t => t.code === "news")?.id : sectionSources[page.id];
+  const sourceRoot = page.id === "39ee9267-1a0e-4928-b608-24bf91f68107" ? catalog.types.find(t => t.code === "recurring_competition")?.id : page.id === "39ee9267-1a0e-4928-b608-24bf91f68105" ? catalog.types.find(t => t.code === "news")?.id : sectionSources[page.id];
   const versions = catalog.layouts.filter(l => l.page_id === page.id);
   const [active, setActive] = useState<string | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);

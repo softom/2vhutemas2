@@ -75,7 +75,7 @@ interface Props {
 export function Catalog({ canCreate, branch, title, sub }: Props) {
   const [search, setSearch] = useSearchParams();
   // Адрес с фильтрами — первая страница сервера (без фильтров) не подходит.
-  const section = branch === "what" ? "objects" : branch === "who" ? "authors" : undefined;
+  const section = branch === "what" ? "objects" : branch === "who" ? "authors" : branch === "recurring_competition" ? "competitions" : undefined;
   const after = section ? search.get("after") || undefined : undefined;
   const filtered = [...search.keys()].length > 0;
   const [initial] = useState(() => (filtered && !section ? null : takeInitial(branch ?? "")));
@@ -162,11 +162,11 @@ export function Catalog({ canCreate, branch, title, sub }: Props) {
 
   /** В разделе показываем только его ветвь: остальное дерево здесь лишнее. */
   const inBranch = (code: string): boolean => {
-    if (branch === "what" && ["news", "web_page", "quotation"].includes(code)) return false;
+    if (branch === "what" && ["news", "web_page", "quotation", "book", "article"].includes(code)) return false;
     if (!branch) return true;
     let current: EntityType | undefined = types.find((item) => item.code === code);
     while (current) {
-      if (branch === "what" && ["news", "web_page", "quotation"].includes(current.code)) return false;
+      if (branch === "what" && ["news", "web_page", "quotation", "book", "article"].includes(current.code)) return false;
       if (current.code === branch) return true;
       current = types.find((item) => item.code === current?.parent);
     }
