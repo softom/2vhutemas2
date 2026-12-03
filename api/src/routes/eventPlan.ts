@@ -15,11 +15,11 @@ async function readFile<T>(path: string, fallback: T): Promise<T> {
 
 export const eventPlan = new Hono<AppEnv>();
 eventPlan.use("*", async (c, next) => {
-  requirePermission(c.get("principal"), "su");
   await next();
   c.header("Cache-Control", "private, no-store");
 });
 eventPlan.get("/", async c => {
+  requirePermission(c.get("principal"), "su");
   const queue = await readFile<{items: QueueEntry[]}>(inbox + "/queue.json", {items: []});
   const items: Item[] = queue.items.map(q => ({
     title: q.title || q.story_key, date: q.date, time: q.time,
@@ -37,7 +37,7 @@ eventPlan.get("/", async c => {
   return c.json({items});
 });
 eventPlan.post("/entities", async c => {
-  const principal = requirePermission(c.get("principal"), "su");
+  const principal = requirePermission(c.get("principal"), "publish");
   const input = await c.req.json().catch(() => null);
   const uid = String(input?.entity_uid ?? ""), date = String(input?.date ?? ""), time = String(input?.time ?? "");
   if (!/^[1-9]\d{0,15}$/.test(uid) || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||

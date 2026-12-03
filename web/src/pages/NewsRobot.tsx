@@ -1176,7 +1176,8 @@ function Preview({ storyKey, ov }: { storyKey: string; ov: RobotOverview }) {
   );
 }
 
-function Stack({ ov, act }: { ov: RobotOverview; act: Act }) {
+export type PlanEntity = {entity_uid:string; title:string; date:string; time:string; source:string};
+export function Stack({ ov, act, entities = [] }: { ov: RobotOverview; act: Act; entities?: PlanEntity[] }) {
   const q = ov.queue;
   // В слоте может быть несколько новостей (2026-10-05).
   const bySlot: Record<string, typeof q.items> = {};
@@ -1185,7 +1186,7 @@ function Stack({ ov, act }: { ov: RobotOverview; act: Act }) {
   const isOut = (k: string) => ov.prepared[k]?.publication === "вышла";
   const options = q.days.flatMap((d) => q.times.map((t) => `${d} ${t}`));
   const dayName = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "long" });
-  const shown = q.days.filter((d, i) => i < 7 || q.items.some((it) => it.date === d));
+  const shown = q.days.filter((d, i) => i < 7 || q.items.some((it) => it.date === d) || entities.some(it => it.date === d));
   const later = q.items.filter((i) => !q.days.includes(i.date));
   // Перетаскивание — как у изображений записи (AttachedMedia): ручка «⠿», слот подсвечивается.
   // Сброс на занятый слот меняет новости местами — это делает сервер (POST /queue, move).
@@ -1210,7 +1211,7 @@ function Stack({ ov, act }: { ov: RobotOverview; act: Act }) {
         {shown.map((d) => (
           <div className="block" key={d}>
             <h3>{dayName(d)}</h3>
-            {q.times.map((t) => {
+            {Array.from(new Set([...q.times, ...entities.filter(it => it.date === d).map(it => it.time)])).sort().map((t) => {
               const slot = `${d} ${t}`;
               const items = bySlot[slot] ?? [];
               const past = slot <= nowMsk;
@@ -1219,7 +1220,7 @@ function Stack({ ov, act }: { ov: RobotOverview; act: Act }) {
                   className={`robot-slot${over === slot ? " drop-target" : ""}`}
                   key={t}
                   onDragOver={(event) => {
-                    if (dragged === null) return;
+                    if (dragged === null || !q.times.includes(t)) return;
                     event.preventDefault();
                     setOver(slot);
                   }}
@@ -1230,7 +1231,8 @@ function Stack({ ov, act }: { ov: RobotOverview; act: Act }) {
                   }}
                 >
                   <span className="hint">{t}{past && " · время прошло — новость выйдет сразу"}</span>
-                  {items.length === 0 && <div className="hint">свободно</div>}
+                  {items.length === 0 && !entities.some(it => it.date === d && it.time === t) && <div className="hint">свободно</div>}
+                  {entities.filter(it => it.date === d && it.time === t).map(it => <div className="robot-slot-item" key={it.entity_uid}><Link to={"/entities/"+it.entity_uid}>{it.title}</Link></div>)}
                   {items.map((it) => {
                     if(it.editor_order)return <div key={it.story_key} className="robot-slot-item"><Link to={"/robot/dossier/"+it.editor_order}>{it.title}</Link><div className="hint">{it.release?.data.status==="published"?"Вышла":"Просмотренная редакция"} · {it.by}</div></div>;
                     const out = isOut(it.story_key);
@@ -1295,6 +1297,7 @@ function Stack({ ov, act }: { ov: RobotOverview; act: Act }) {
           </div>
         ))}
       </div>
+      {entities.filter(it => !q.days.includes(it.date)).map(it => <p key={it.entity_uid+it.date+it.time}>{it.date} {it.time} · <Link to={"/entities/"+it.entity_uid}>{it.title}</Link></p>)}
       {later.length > 0 && <p className="hint">Позже: {later.map((i) => `${i.date} ${i.time} — ${i.title}`).join("; ")}</p>}
     </>
   );
