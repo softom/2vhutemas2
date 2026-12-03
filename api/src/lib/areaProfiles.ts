@@ -113,6 +113,26 @@ export function rowZone(row: ProgramRow): string {
 }
 
 /**
+ * Строки площадной программы записи.
+ *
+ * Программа может быть одна, а может быть несколько (по проекту и после
+ * реконструкции). Берётся актуальная; если в данных у группы помечена иначе —
+ * первая: программа записи должна совпадать с той, что показывает карточка.
+ */
+export function pickProgramRows(
+  values: readonly {
+    parameter: string;
+    is_current?: boolean;
+    rows?: Record<string, unknown>[] | null;
+  }[],
+): ProgramRow[] {
+  const programs = values.filter((value) => value.parameter === "area_program" && (value.rows ?? []).length);
+  if (!programs.length) return [];
+  const current = programs.find((value) => value.is_current);
+  return (current ?? programs[0]).rows ?? [];
+}
+
+/**
  * Профиль по строкам программы: семь зон, итог и число строк.
  *
  * Функция чистая: правила подсчёта проверяются тестом без базы.

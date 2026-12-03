@@ -8,6 +8,7 @@ import {
   AREA_AXES,
   numberValue,
   optionCode,
+  pickProgramRows,
   profileFromRows,
   rowArea,
   rowZone,
@@ -148,4 +149,19 @@ Deno.test("оси профиля: семь зон, порядок зафикси
   if (AREA_AXES.length !== 7) throw Error(`осей ${AREA_AXES.length}`);
   if (new Set(AREA_AXES).size !== AREA_AXES.length) throw Error("повтор оси");
   if (AREA_AXES[0] !== "core") throw Error("первая ось — место действия");
+});
+
+/** Программа записи берётся одна: актуальная, а если её нет — первая. */
+Deno.test("программа записи выбирается одна", () => {
+  const rows = pickProgramRows([
+    { parameter: "gross_area", rows: [{ program_area: 1 }] },
+    { parameter: "area_program", is_current: false, rows: [{ program_area: 10 }] },
+    { parameter: "area_program", is_current: true, rows: [{ program_area: 20 }] },
+  ]);
+  if (rows.length !== 1 || rows[0].program_area !== 20) throw Error("взята не актуальная программа");
+  // Актуальной помеченной программы нет — берётся та, что есть, а не пусто.
+  const only = pickProgramRows([{ parameter: "area_program", is_current: false, rows: [{ program_area: 10 }] }]);
+  if (only.length !== 1 || only[0].program_area !== 10) throw Error("программа потеряна");
+  if (pickProgramRows([{ parameter: "gross_area", rows: [] }]).length) throw Error("чужой параметр взят");
+  if (pickProgramRows([]).length) throw Error("пустые значения дали программу");
 });

@@ -26,6 +26,7 @@ import {
   AREA_AXES,
   AREA_AXIS_SHORT,
   AREA_AXIS_TITLES,
+  pickProgramRows,
   profileFromRows,
   type AreaProfile,
   type ProgramRow,
@@ -869,9 +870,7 @@ export async function zonesProfileRender(
   card: Readonly<PublicCard>,
   design?: string | null,
 ): Promise<string> {
-  const rows = card.values
-    .filter((value) => value.parameter === "area_program")
-    .flatMap((value) => value.rows ?? []);
+  const rows = pickProgramRows(card.values);
   const input = await zonesWidgetInput({
     entityId: card.id,
     title: card.title_ru,

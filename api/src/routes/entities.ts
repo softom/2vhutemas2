@@ -18,6 +18,7 @@ import { entityAuthors, loadEntityLinks, loadPublicCard, resolveEntity } from ".
 import { loadPublicRelationSets } from "../lib/publicRelationSets.ts";
 import { styleAnalysisConceptHintHtml, styleAnalysisHintHtml, styleAnalysisPopupHtml } from "../lib/styleAttributionWidget.ts";
 import { zonesProfilePopupHtml, zonesWidgetInput } from "../lib/zonesProfileWidget.ts";
+import { pickProgramRows } from "../lib/areaProfiles.ts";
 import { absolute, citation, entityPath } from "../lib/site.ts";
 import { publishOwnerRevision, unpublishOwner } from "../lib/ownedVersions.ts";
 import { sectionLayout } from "../lib/sectionLayouts.ts";
@@ -474,9 +475,7 @@ entities.get("/:id/zones-profile", async (c: Context<AppEnv>) => {
   if (!existing.length) throw new ApiError("not_found", "Сущность не найдена");
   const card = await loadPublicCard(id, principal);
   if (!card) throw new ApiError("not_found", "Сущность не найдена");
-  const rows = card.values
-    .filter((value) => value.parameter === "area_program")
-    .flatMap((value) => value.rows ?? []);
+  const rows = pickProgramRows(card.values);
   const input = await zonesWidgetInput({
     entityId: card.id,
     title: card.title_ru,
