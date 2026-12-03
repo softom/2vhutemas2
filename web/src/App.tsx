@@ -193,11 +193,11 @@ export function App() {
               title="О проекте"
               sub="Зачем создан 2ВХУТЕМАС, как устроен атлас и как связаться с проектом."
             />;
-  const reading = ["/", "/news", "/objects", "/authors", "/competitions", "/about", "/lectures", "/media"].includes(location.pathname.replace(/\/$/, "")) ||
+  const reading = ["/", "/news", "/objects", "/authors", "/texts", "/ideas", "/competitions", "/about", "/lectures", "/media"].includes(location.pathname.replace(/\/$/, "")) ||
     (/^\/entities\/[^/]+$/.test(location.pathname) && location.pathname !== "/entities/new");
 
   return (
-    <div className="shell" data-editorial-catalog={["", "/news", "/objects", "/authors", "/competitions", "/media", "/lectures", "/about"].includes(location.pathname.replace(/\/$/, "")) || undefined}>
+    <div className="shell" data-editorial-catalog={["", "/news", "/objects", "/authors", "/texts", "/ideas", "/competitions", "/media", "/lectures", "/about"].includes(location.pathname.replace(/\/$/, "")) || undefined}>
       {splash && <Splash onDone={hideSplash} />}
       {reading && <div className="through" aria-hidden="true" />}
       {reading && <div className="through-marks" aria-hidden="true" />}
@@ -272,6 +272,8 @@ export function App() {
           />
           <Route path="/competitions" element={<Catalog canCreate={can("create_delete")} branch="recurring_competition"
             title="Регулярные конкурсы" sub="Периодически проводимые архитектурные конкурсы и премии." />} />
+          <Route path="/texts" element={<Catalog canCreate={can("create_delete")} branch="memorandum" title="Тексты" sub="Меморандумы и хартии." />} />
+          <Route path="/ideas" element={<Catalog canCreate={can("create_delete")} branch="theory_concept" title="Идеи" sub="Архитектурные концепции и теории." />} />
           <Route path="/entities/new" element={<EntityEditor mode="create" />} />
           <Route path="/entities/:id" element={<PublicEntityPage />} />
           <Route path="/entities/:id/edit" element={!viewer ? <p className="notice">Проверяем права…</p> : can("edit") ? <EntityEditor mode="edit" /> : <p className="error">Недостаточно прав для редактирования.</p>} />

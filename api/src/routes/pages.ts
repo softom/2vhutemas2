@@ -424,6 +424,8 @@ const SECTIONS: Record<string, { branch: string; title: string; lead: string }> 
   },
   "/competitions": { branch: "recurring_competition", title: "Регулярные конкурсы", lead: "Периодически проводимые архитектурные конкурсы и премии." },
   "/authors": { branch: "who", title: "Авторы", lead: "Люди, бюро и коллективы." },
+  "/texts": { branch: "memorandum", title: "Тексты", lead: "Меморандумы и хартии." },
+  "/ideas": { branch: "theory_concept", title: "Идеи", lead: "Архитектурные концепции и теории." },
   "/lectures": {
     branch: "learning",
     title: "Лекции",
@@ -1710,7 +1712,7 @@ pages.get("/sitemap.xml", async (c) => {
     0,
   );
   const lastmod = (time: number) => new Date(time).toISOString().slice(0, 10);
-  const statics = ["/", "/news", "/objects", "/authors", "/competitions", "/lectures", "/about"].map((path) =>
+  const statics = ["/", "/news", "/objects", "/authors", "/competitions", "/lectures", "/texts", "/ideas", "/about"].map((path) =>
     `<url><loc>${escapeHtml(absolute(path))}</loc>${
       newest ? `<lastmod>${lastmod(newest)}</lastmod>` : ""
     }</url>`

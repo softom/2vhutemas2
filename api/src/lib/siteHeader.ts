@@ -6,7 +6,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
   type MenuItem = [string, string, boolean];
   const publicItems: MenuItem[] = [
     ["/", "Новости", true], ["/objects", "Проекты", true], ["/authors", "Авторы", true],
-    ["/competitions", "Конкурсы", true], ["/lectures", "Лекции", true],
+    ["/competitions", "Конкурсы", true], ["/ideas", "Идеи", true],
     ["/about", "О проекте", true],
   ];
   const staffItems: MenuItem[] = [
@@ -19,6 +19,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     ["/entities/new", "Создать запись", can(principal, "create_delete")],
   ];
   const submenus: Record<string, [string, string][]> = {
+    "/ideas": [["/lectures", "Лекции"], ["/texts", "Тексты"], ["/ideas", "Идеи"]],
     "/about": [
       ["/entities/528", "Логотип"], ["/entities/529", "Философия"],
       ["/entities/530", "Манифест"], ["/entities/531", "Обратная связь"],
@@ -29,7 +30,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
   };
   const links = (items: MenuItem[]) => items.filter(([, , visible]) => visible).map(([href, label]) => {
     // «Новости» — главная и её архив /news.
-    const active = path === href || (href !== "/" && path.startsWith(href + "/")) ||
+    const active = submenus[href]?.some(([child]) => path === child) || path === href || (href !== "/" && path.startsWith(href + "/")) ||
       (href === "/" && (path === "/news" || path.startsWith("/news/")));
     const link = `<a href="${href}"${active ? ' class="active"' : ""}>${label}</a>`;
     const sub = submenus[href];

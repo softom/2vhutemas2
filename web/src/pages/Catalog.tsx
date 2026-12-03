@@ -162,11 +162,11 @@ export function Catalog({ canCreate, branch, title, sub }: Props) {
 
   /** В разделе показываем только его ветвь: остальное дерево здесь лишнее. */
   const inBranch = (code: string): boolean => {
-    if (branch === "what" && ["news", "web_page", "quotation", "book", "article", "recurring_competition"].includes(code)) return false;
+    if (branch === "what" && ["news", "web_page", "quotation", "book", "article", "theory_concept", "memorandum", "recurring_competition"].includes(code)) return false;
     if (!branch) return true;
     let current: EntityType | undefined = types.find((item) => item.code === code);
     while (current) {
-      if (branch === "what" && ["news", "web_page", "quotation", "book", "article", "recurring_competition"].includes(current.code)) return false;
+      if (branch === "what" && ["news", "web_page", "quotation", "book", "article", "theory_concept", "memorandum", "recurring_competition"].includes(current.code)) return false;
       if (current.code === branch) return true;
       current = types.find((item) => item.code === current?.parent);
     }
