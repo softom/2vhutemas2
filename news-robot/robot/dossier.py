@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 from . import dossier_sources as providers, pilot
 from .fetch import Fetcher, FetchError
-from .signals import ARCHITECT_CREDIT, uid, ref
+from .signals import ARCHITECT_CREDIT, day, uid, ref
 
 QUESTIONS = {
     pilot.ARCH: "Какая стадия объекта подтверждена бюро и с каким предыдущим проектом её сравнить?",
@@ -126,6 +126,34 @@ def map_claims(rows):
     return list(evidence.values()), list(claims.values()), edges
 
 
+def current_status(headlines, tags, baseline, publications, today, quotes=None):
+    """Distinguish a reported change from another article repeating the original claim."""
+    later = [p for p in publications if baseline and baseline < (day(p.get("date")) or baseline) <= today]
+    later.sort(key=lambda p: p["date"], reverse=True)
+    transitions = (
+        (r"увол|отставк|отстран|покинул|fired|dismissed|resign|ousted", r"вернул(?:ся|ась|и)|восстановлен|reinstated|reappointed|returns? as"),
+        (r"анонс|планирует|представит|запланир|scheduled|planned", r"отмен[её]н|отложен|перенес[её]н|cancelled|canceled|postponed"),
+        (r"закрыт|приостанов|closed|suspended", r"возобнов|вновь открыт|reopen|resumed"),
+    )
+    subject = " ".join(headlines)
+    names = [tag for tag in tags if len(tag)>3 and tag.casefold() in subject.casefold()
+             and re.search(r"[A-ZА-ЯЁ]",tag)]
+    for p in later:
+        report = p.get("title") or ""
+        quote = (quotes or {}).get(p["url"], "").strip()
+        verified_text = report + " " + (p.get("excerpt") or "")
+        if len(quote)>=20 and quote.casefold() in verified_text.casefold():
+            return dict(state="updated",title=quote,date=p["date"],url=p["url"])
+        if not any(name.casefold() in report.casefold() for name in names):
+            continue
+        if re.search(r"\?|возможно|может|планирует|может ли|may |might |could |plans to|не вернул|не восстанов|not reinstated",report,re.I):
+            continue
+        if any(re.search(old,subject,re.I) and re.search(new,report,re.I) for old,new in transitions):
+            return dict(state="updated",title=report,date=p["date"],url=p["url"])
+    return dict(state="needs_review" if later else "unconfirmed",
+                candidates=[dict(title=p.get("title"),date=p["date"],url=p["url"]) for p in later])
+
+
 def build(root, entry, actor, version, folder, fetcher):
     event, story = entry["event"], entry["story"]
     title = story["data"]["summary"]
@@ -139,11 +167,15 @@ def build(root, entry, actor, version, folder, fetcher):
     signals = state.get("signals", {})
     urls = [s for s in event["data"]["evidence_snapshot"] if s.startswith(("http://", "https://"))]
     source_signals = []
+    priorities, dates, tags = [], [], set()
     for sr in story["inputs"]:
         signal = next((s for s in signals.get(sr["uid"], []) if s["version"] == sr["version"]), None)
         if not signal:
             gaps.append("Версия сигнала недоступна: " + sr["uid"])
             continue
+        data = signal["data"]
+        priorities.append(data.get("interest") or 0)
+        tags.update(data.get("keywords") or [])
         origin = dict(**ref(signal), title=signal["data"]["event"], findings=[])
         source_signals.append(origin)
         if signal["data"].get("doi"):
@@ -157,6 +189,9 @@ def build(root, entry, actor, version, folder, fetcher):
             if path.exists():
                 d = read(path)["data"]
                 finding_ref["url"] = d["url"]
+                published = day(d.get("published_at")) or day(state.get("evidence",{}).get(sr["uid"],{}).get("date"))
+                if published:
+                    dates.append(published)
                 cited_urls.extend(d.get("urls", []))
                 role = signal["data"]["source_role"]
                 locator = f"Находка {src['uid']} v{src['version']}"
@@ -268,6 +303,12 @@ def build(root, entry, actor, version, folder, fetcher):
         linked = [u for u in cited_urls if u not in urls and u not in {p["url"] for p in pubs}]
         pubs.extend(providers.verified_circle(title, linked[:5], fetcher))
     tariff = int(os.getenv("NEWS_YANDEX_QUERY_KOPECKS") or 0)
+    high_priority = max(priorities,default=0) >= 80
+    baseline = max(dates,default=None)
+    query = title
+    if high_priority:
+        after = " после " + baseline.isoformat() if baseline else ""
+        query += " — первоисточник и последующие изменения статуса" + after + ", последние подтверждённые сведения"
     ledger = folder / "yandex.json"
     sonar_path = folder / "sonar.json"
     sonar_charge = read(sonar_path) if sonar_path.exists() else {}
@@ -280,7 +321,7 @@ def build(root, entry, actor, version, folder, fetcher):
         # A timeout after dispatch can be billable. Keep the reservation across retries.
         save(ledger, {"kopecks": tariff, "status": "unconfirmed"})
         try:
-            found, estimated = providers.yandex(title, event["uid"], budget - sonar_charge.get("kopecks", 0), tariff)
+            found, estimated = providers.yandex(query, event["uid"], budget - sonar_charge.get("kopecks", 0), tariff)
             save(ledger, {"kopecks": estimated, "status": "received", "urls": found})
         except providers.SearchBlocked as e:
             ledger.unlink(missing_ok=True)
@@ -303,10 +344,11 @@ def build(root, entry, actor, version, folder, fetcher):
             sonar_charge = {"kopecks": ceiling, "status": "unconfirmed"}
             save(sonar_path, sonar_charge)
             try:
-                found, actual = providers.sonar(title, story["uid"], cfg)
+                quotes = {}
+                found, actual = providers.sonar(query, story["uid"], cfg, status_quotes=quotes if high_priority else None)
                 sonar_charge = {
                     "kopecks": ceiling if actual is None else actual,
-                    "urls": found,
+                    "urls": found, "status_quotes": quotes,
                     "status": "reserved" if actual is None else "received",
                 }
                 save(sonar_path, sonar_charge)
@@ -327,6 +369,13 @@ def build(root, entry, actor, version, folder, fetcher):
                 p.get("excerpt") or p.get("title") or "",
             )
         )
+    status = None
+    if high_priority:
+        status = current_status([s["title"] for s in source_signals], tags, baseline, pubs, datetime.now(timezone.utc).date(), sonar_charge.get("status_quotes"))
+        if status["state"]=="updated":
+            rows.insert(0,providers.fragment(status["url"], "Обновление статуса · "+status["date"], status["title"]))
+        else:
+            gaps.append("Статус требует сверки: более позднее изменение не подтверждено.")
     if not pubs:
         gaps.append("Независимые публикации внешнего круга не подтверждены.")
     if category == pilot.SCI:
@@ -353,6 +402,7 @@ def build(root, entry, actor, version, folder, fetcher):
         at=datetime.now(timezone.utc).isoformat(),
         operation_uid=uid("build", event["operation_uid"], version),
         data=dict(
+            current_status=status,
             source_signals=source_signals,
             archive_uids=sorted(archive_ids),
             evidence=evidence,

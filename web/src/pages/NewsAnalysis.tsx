@@ -23,6 +23,7 @@ interface View {
   bundle: {
     record: Version<
       {
+        current_status?: {state:string;title?:string;date?:string;url?:string;candidates?:{title:string;date:string;url:string}[]};
         source_signals?: {uid:string;version:number;title:string;findings:{uid:string;version:number;url?:string}[]}[];
         claims: Claim[];
         evidence: Evidence[];
@@ -138,6 +139,10 @@ export default function NewsAnalysis(
     <main className="robot">
       <Link to="/robot/selection">← К выбору новостей</Link>
       <h1>Досье и Анализ редактора</h1>
+      {d.data.current_status && <section><h2>Актуальность события</h2>
+        {d.data.current_status.state==="updated" ? <p>Обновление · {d.data.current_status.date} · <a href={d.data.current_status.url}>{d.data.current_status.title}</a></p> :
+          <><p>Более позднее изменение статуса не подтверждено.</p>{d.data.current_status.candidates?.map(p=><p key={p.url}>{p.date} · <a href={p.url}>{p.title}</a></p>)}</>}
+      </section>}
       {!!d.data.source_signals?.length && <section>
         <h2>Сигналы истории ({d.data.source_signals.length})</h2>
         <ul>{d.data.source_signals.map(signal=><li key={signal.uid}>

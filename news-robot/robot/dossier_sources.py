@@ -133,10 +133,11 @@ def verified_circle(title, urls, fetcher):
     return [p for p in card["publications"] if p["check"] == "открыта"]
 
 
-def sonar(title, story, cfg):
+def sonar(title, story, cfg, *, status_quotes=None):
     card = {
         "key": story,
         "title": title[:300],
+        "check_status": status_quotes is not None,
         "markers": title.split()[:8],
         "publications": [],
         "searches": [],
@@ -149,6 +150,8 @@ def sonar(title, story, cfg):
     kopecks = (
         None if rub is None else int((Decimal(str(rub)) * 100).to_integral_value(rounding=ROUND_CEILING))
     )
+    if status_quotes is not None:
+        status_quotes.update({p["url"]:p["status_quote"] for p in card["publications"] if p.get("status_quote")})
     return [p["url"] for p in card["publications"]], kopecks
 
 

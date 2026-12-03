@@ -1,6 +1,7 @@
 """One hop from a signal to the publication it attributes. Run with --cohort FILE."""
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -39,7 +40,7 @@ def ask(llm, stage, prompt, payload):
 def assess(f, meta, existing, llm):
     d = f["data"]
     links = d["urls"][:80]
-    prompt = """Evaluate the supplied publication in Russian. One product release, project or competition is one event. Summarize its features and integrations together. Split only independent stories in a digest or roundup. For each such event set independent_roundup_item to true. For each existing signal return its exact id and
+    prompt = """Evaluate the supplied publication in Russian. Resolve relative dates against published_at when clear; otherwise omit the relative time. today is the processing date. One product release, project or competition is one event. Summarize its features and integrations together. Split only independent stories in a digest or roundup. For each such event set independent_roundup_item to true. For each existing signal return its exact id and
 interest (integer 0..100: editorial importance of the event, independent of tier). If there are no existing events,
 return any actual news events only, with id null, event (Russian title), keywords (2..6, include the main companies and exact project names), synopsis, quote (exact
 contiguous passage from title or text). For each event, if based on another identifiable publisher, organizer,
@@ -52,6 +53,7 @@ pieces, originals, and weak guesses should have source null. Return JSON {"event
         "source_signal",
         prompt,
         dict(
+            today=datetime.now(timezone.utc).date().isoformat(), published_at=f["data"].get("published_at") or meta.get("publication_date"),
             title=meta.get("title"),
             text=d["text"][:16000],
             links=links,
@@ -103,6 +105,10 @@ def run(root, ids, actor, dry_plan=False, retry_invalid=False):
             rev = max(int(p.name) for p in folder.iterdir() if p.name.isdigit())
             f = read(folder / str(rev) / "finding.json")
             meta = read(folder / str(rev) / "source.json")
+            reason = signals.freshness_reason(f, meta, datetime.now(timezone.utc).date())
+            if reason:
+                print(fid, reason)
+                continue
             state = read(stage / "stage2.json")
             existing = [
                 dict(
@@ -319,6 +325,9 @@ def remember(stage, actor, f, key, data, evidence):
             if old[-1]["inputs"] != [signals.ref(f)]:
                 raise ValueError("source version changed")
             data = {**old[-1]["data"], **data}
+        batch = state.get("source_first_batch",{}).get(f["data"]["source_uid"])
+        if not signals.publication_day(f, {}) and (batch is None or f["uid"] in batch) and not evidence.get("date"):
+            data["interest"] = min(data["interest"],79)
         record = dict(data=data, inputs=[signals.ref(f)])
         consolidate.version(state["signals"], key, record, actor, 2)
         state["evidence"][key] = {
@@ -494,6 +503,9 @@ def process(data, stage, work, f, meta, events, llm, actor, retry_invalid):
                             .get("interpretations", {})
                             .get(cachekey)
                         )
+                        reason = signals.freshness_reason(child, childmeta, datetime.now(timezone.utc).date())
+                        if reason:
+                            raise ValueError(reason)
                         if output is None:
                             try:
                                 output = signals.interpret(child, childmeta, llm)

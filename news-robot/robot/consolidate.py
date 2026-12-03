@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from . import corpora, pilot, selection
 from .llm import LLMError
-from .signals import day, extract, interpret, ref, uid
+from .signals import freshness_reason, publication_day, day, extract, interpret, ref, uid
 
 
 @contextmanager
@@ -261,11 +261,18 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
         matches = {}
         skipped = defaultdict(int)
         calls = 0
+        admitted = defaultdict(list)
+        for key in s.get("evidence", {}):
+            latest = s["signals"][key][-1]
+            for origin in latest["inputs"]:
+                admitted[(origin["uid"], origin["version"])].append(key)
         incoming = latest_findings(findings)
         if llm and max_signal_calls is not None:
             incoming = sorted(incoming, key=lambda row: row[0]["at"], reverse=True)
             failures = s.setdefault("signal_failures", {})
             incoming.sort(key=lambda row: failures.get(uid("signal-headline-tags-v2", row[0]["uid"], row[0]["version"]), 0))
+        first_batches = s.setdefault("source_first_batch", {})
+        initial_sources = set(first_batches) | {e.get("source_uid") for e in s.get("evidence", {}).values()}
         for finding, meta in incoming:
             if finding["version"] <= s.get("archived_finding_versions", {}).get(finding["uid"], 0):
                 skipped["archived_finding"] += 1
@@ -275,12 +282,27 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
             cache_key = uid("signal-headline-tags-v2", finding["uid"], finding["version"])
             interpretation = cache.get(cache_key)
             selected = s.get("selected_interpretations", {}).get(finding["uid"], {}).get(str(finding["version"]))
+            if selected and selected.get("source_channel") and selected.get("category_uid"):
+                meta = dict(meta, approved_channel=selected["source_channel"], category_uid=selected["category_uid"])
+            source = finding["data"]["source_uid"]
+            batch = first_batches.setdefault(source, [])
+            if source not in initial_sources and publication_day(finding, meta) is None:
+                batch.append(finding["uid"])
+            reason = freshness_reason(finding, meta, today)
+            if reason:
+                skipped[reason] += 1
+                for key in admitted[(finding["uid"], finding["version"])]:
+                    evidence = s["evidence"][key]
+                    if reason == "outside_freshness_window" and evidence["category"] != pilot.SCI:
+                        items[key] = evidence
+                        pending[key] = (dict(s["signals"][key][-1]["data"]), ref(finding))
+                continue
             if not selected and interpretation is None and llm and (finding["data"]["source_uid"] in pilot.BY_UID or meta.get("category_uid") and
                         finding["data"]["source_uid"] == pilot.source_uid(meta.get("approved_channel", ""))):
                 if max_signal_calls is None or calls < max_signal_calls:
                     calls += 1
                     try:
-                        interpretation = interpret(finding, meta, llm)
+                        interpretation = interpret(finding, meta, llm, today=today)
                         extract(finding, meta, interpretation)
                     except (ValueError, LLMError):
                         if not require_llm:
@@ -297,8 +319,6 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
                     continue
             if selected:
                 interpretation = selected["result"]
-                if selected.get("source_channel") and selected.get("category_uid"):
-                    meta = dict(meta, approved_channel=selected["source_channel"], category_uid=selected["category_uid"])
             rows, reason = extract(finding, meta, interpretation)
             if selected and len(rows) == 1:
                 _, data, evidence = rows[0]
@@ -312,14 +332,9 @@ def run(folder, findings, legacy, site, actor, today=None, llm=None, decision_di
                 rating = s.get("source_enrichment", {}).get(key, {})
                 if rating.get("finding") == ref(finding):
                     data["interest"] = e["interest"] = rating["interest"]
+                if not e.get("date") and finding["uid"] in batch and isinstance(e.get("interest"), int):
+                    data["interest"] = e["interest"] = min(79, e["interest"])
                 pending[key] = (data, ref(finding))
-                if data["category_uid"] == pilot.COMPETITION and e.get("competition") and day(e["competition"]["submission"]) < today:
-                    skipped["competition_closed"] += 1
-                    continue
-                published = day(e["date"])
-                if data["category_uid"] == pilot.SCI and published and (today - published).days >= 45:
-                    skipped["science_outside_45d"] += 1
-                    continue
                 if data["category_uid"] == pilot.SCI:
                     cache = s.setdefault("science_scores", {})
                     score_key = uid("science-select-v1", finding["uid"], finding["version"])

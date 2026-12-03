@@ -93,6 +93,12 @@ def search(card: dict, cfg: dict, s: dict, log) -> int:
     known = {_norm(p["url"]) for p in card["publications"]}
     ask = prompt("resonance_search", title=card["title"], markers=", ".join(card["markers"]),
                  known="\n".join(sorted({p["domain"] for p in card["publications"]})) or "—")
+    if card.get("check_status"):
+        ask += (" For a publication reporting a later event that explicitly changes the original status "
+                "of the exact same subject, include status_quote in that publication object. "
+                "Copy a verbatim sentence or headline explicitly describing the change, with its subject. "
+                "Use null for repetition, speculation, an unrelated event or a retrospective. "
+                "Find the latest status as well as the original announcement.")
     added = 0
     for model in s["models"]:
         started = time.time()
@@ -122,6 +128,7 @@ def search(card: dict, cfg: dict, s: dict, log) -> int:
                 "url": url, "domain": domain_of(url), "outlet": str(f.get("outlet") or domain_of(url))[:80],
                 "claimed_date": (str(f.get("date"))[:10] if f.get("date") else None), "date": None,
                 "lang": str(f.get("lang") or "")[:5] or None, "angle": str(f.get("angle") or "")[:400],
+                "status_quote": str(f.get("status_quote") or "")[:500] if card.get("check_status") else None,
                 "found_by": model, "found_at": now(), "check": "не проверена"})
             new += 1
         added += new

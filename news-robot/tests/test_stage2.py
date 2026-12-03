@@ -39,6 +39,46 @@ class Stage2Tests(unittest.TestCase):
     def state(self):
         return json.loads((self.store / "stage2.json").read_text(encoding="utf8"))
 
+    def test_freshness_before_llm_and_publication_context(self):
+        from unittest.mock import Mock
+        self.put("aecmag","https://publisher.test/old","Old CAD",date_value="2026-11-01")
+        self.put("aecmag","https://publisher.test/new","New CAD",date_value="2026-11-28")
+        model=Mock()
+        model.chat_json.return_value={"events":[]}
+        result=consolidate.run(self.store,self.root/"findings",self.legacy,[],self.actor,
+                               today=date(2026,11,28),llm=model)
+        self.assertEqual(result["skipped"]["outside_freshness_window"],1)
+        self.assertEqual(model.chat_json.call_count,1)
+        payload=json.loads(model.chat_json.call_args.args[2])
+        self.assertEqual((payload["published_at"],payload["today"]),("2026-11-28","2026-11-28"))
+
+    def test_first_batch_undated_priority_survives_rebuild(self):
+        from unittest.mock import Mock
+        from robot import signals
+        self.put("aecmag","https://publisher.test/unknown","New CAD release","New CAD release")
+        path=next((self.root/"findings").glob("*/*/finding.json"))
+        finding=json.loads(path.read_text(encoding="utf8"))
+        finding["data"]["published_at"]=None
+        path.write_text(json.dumps(finding),encoding="utf8")
+        model=Mock()
+        model.chat_json.return_value={"events":[dict(event="Компания выпустила CAD",quote="New CAD release",synopsis="Выпущена новая версия.",keywords=["Компания","Программа"],interest=98)]}
+        for _ in range(2):
+            consolidate.run(self.store,self.root/"findings",self.legacy,[],self.actor,today=date(2026,11,28),llm=model)
+            evidence=next(iter(self.state()["evidence"].values()))
+            self.assertIsNone(evidence["date"])
+            self.assertEqual(evidence["interest"],79)
+        self.assertIsNone(json.loads(model.chat_json.call_args.args[2])["published_at"])
+        self.assertEqual(model.chat_json.call_count,1)
+
+    def test_status_uses_later_dated_related_update(self):
+        from robot.dossier import current_status
+        title="Иван Петров покинул пост директора музея"
+        later=dict(title="Иван Петров вернулся на пост директора музея",date="2026-11-29",url="https://news.test/update")
+        status=lambda p: current_status([title],["Иван Петров"],date(2026,11,28),[p],date(2026,12,1))["state"]
+        self.assertEqual(status(later),"updated")
+        self.assertEqual(status(dict(later,date="2026-11-27")),"unconfirmed")
+        self.assertNotEqual(status(dict(later,title="Иван Петров может вернуться на пост")),"updated")
+
     def test_event_pair_joins_announcement_and_respects_detach(self):
         for i, title in enumerate(("Nomic автоматизирует черчение", "Nomic подключает Revit", "Выпущен агент DWG")):
             self.put("wowhaus", f"https://news.test/{i}", title, title)
@@ -154,10 +194,10 @@ class Stage2Tests(unittest.TestCase):
         self.put("blender", "https://blender.test/2", "Product One released 1.3")
         self.put("aecmag", "https://aec.test/noise", "Weekly Digest")
         r = self.build()
-        self.assertEqual(r["signals"], 7)
+        self.assertEqual(r["signals"], 6)
         self.assertEqual(r["active_signals"], 6)
         self.assertEqual(r["stories"], 4)
-        self.assertEqual(r["skipped"], {"science_outside_45d": 1, "digest_needs_editor": 1})
+        self.assertEqual(r["skipped"], {"outside_freshness_window": 1, "digest_needs_editor": 1})
         s = self.state()
         self.build()
         self.assertEqual(s, self.state())
