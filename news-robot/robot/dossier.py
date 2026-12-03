@@ -303,7 +303,13 @@ def build(root, entry, actor, version, folder, fetcher):
         linked = [u for u in cited_urls if u not in urls and u not in {p["url"] for p in pubs}]
         pubs.extend(providers.verified_circle(title, linked[:5], fetcher))
     tariff = int(os.getenv("NEWS_YANDEX_QUERY_KOPECKS") or 0)
-    high_priority = max(priorities,default=0) >= 80
+    recommendation = root / "inbox/story-recommendations" / (story["uid"] + ".json")
+    recommended = recommendation.exists() and read(recommendation).get("story") == story["uid"]
+    high_priority = recommended or max(priorities, default=0) >= 80
+    status_lookup = None
+    if recommended:
+        status_lookup, candidates = providers.related_updates(title, tags, cited_urls, urls, fetcher)
+        pubs.extend(candidates)
     baseline = max(dates,default=None)
     query = title
     if high_priority:
@@ -313,15 +319,16 @@ def build(root, entry, actor, version, folder, fetcher):
     sonar_path = folder / "sonar.json"
     sonar_charge = read(sonar_path) if sonar_path.exists() else {}
     budget = event["data"]["budget_kopecks"]
+    search_allowance = budget - sonar_charge.get("kopecks", 0)
     if (
         not ledger.exists()
-        and 0 < tariff <= budget - sonar_charge.get("kopecks", 0)
+        and 0 < tariff <= search_allowance
         and (os.getenv("NEWS_ROBOT_TOKEN") or os.getenv("VHUTEMAS_TOKEN"))
     ):
         # A timeout after dispatch can be billable. Keep the reservation across retries.
         save(ledger, {"kopecks": tariff, "status": "unconfirmed"})
         try:
-            found, estimated = providers.yandex(query, event["uid"], budget - sonar_charge.get("kopecks", 0), tariff)
+            found, estimated = providers.yandex(query, event["uid"], search_allowance, tariff)
             save(ledger, {"kopecks": estimated, "status": "received", "urls": found})
         except providers.SearchBlocked as e:
             ledger.unlink(missing_ok=True)
@@ -403,6 +410,7 @@ def build(root, entry, actor, version, folder, fetcher):
         operation_uid=uid("build", event["operation_uid"], version),
         data=dict(
             current_status=status,
+            status_lookup=status_lookup,
             source_signals=source_signals,
             archive_uids=sorted(archive_ids),
             evidence=evidence,

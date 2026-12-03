@@ -1,3 +1,4 @@
+import { eventPlan } from "./routes/eventPlan.ts";
 /**
  * API нового контура 2vhutemas.
  *
@@ -200,6 +201,7 @@ app.route("/api/v1/entity-intake", entityIntake);
 app.route("/api/v1/set-research", setResearch);
 app.route("/api/v1/classification", classification);
 app.route("/api/v1/news-robot", newsRobot);
+app.route("/api/v1/event-plan", eventPlan);
 app.route("/api/v1/page-notes", pageNotes);
 app.route("/api/v1/search", search);
 

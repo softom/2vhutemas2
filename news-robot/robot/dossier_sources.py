@@ -7,7 +7,7 @@ import os
 import re
 import socket
 from decimal import Decimal, ROUND_CEILING
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -114,6 +114,31 @@ def external(root, story, urls):
         ):
             found.extend(p for p in card["publications"] if p.get("check") == "открыта")
     return found
+
+
+def related_updates(title, tags, cited_urls, originals, fetcher):
+    """Look for later coverage on topic pages linked by the original publication."""
+    words = {w.casefold() for w in re.findall(r"[a-zA-Zа-яА-ЯёЁ]{4,}", " ".join([title, *sorted(tags)]))}
+    sources = list(dict.fromkeys(originals))
+    hosts = {urlsplit(u).hostname for u in sources}
+    topics = [u for u in cited_urls if urlsplit(u).hostname in hosts
+              and re.search(r"/(?:tag|topic|tags|category)/", urlsplit(u).path)
+              and any(w in urlsplit(u).path.casefold() for w in words)]
+    checked, found = [], []
+    for address in list(dict.fromkeys(topics + sources))[:3]:
+        try:
+            page = fetcher.get(address)
+        except (FetchError, httpx.HTTPError, ValueError):
+            continue
+        checked.append(address)
+        soup = BeautifulSoup(page.content, "html.parser")
+        for a in soup.select("article a[href], main a[href], h2 a[href], h3 a[href]"):
+            link = urljoin(address, a["href"]).split("#")[0]
+            text = a.get_text(" ", strip=True).casefold()
+            if (urlsplit(link).scheme in {"http", "https"} and link not in sources + topics
+                    and any(w in text for w in words) and link not in found):
+                found.append(link)
+    return {"pages": checked, "candidates": found[:5]}, verified_circle(title, found[:5], fetcher)
 
 
 def verified_circle(title, urls, fetcher):

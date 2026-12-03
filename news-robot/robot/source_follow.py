@@ -260,7 +260,6 @@ def known(state, origin, domain, url, llm, original_uid):
 def resolve(x, f, key, fetcher, llm):
     from bs4 import BeautifulSoup
     from urllib.parse import urljoin
-    from .dossier_sources import yandex
 
     domain = (x.get("domain") or "").lower().strip().removeprefix("www.")
     direct = x.get("link")
@@ -278,21 +277,6 @@ def resolve(x, f, key, fetcher, llm):
             return max(candidates, key=lambda u: len(urlsplit(u).path.strip("/")) > 0)
     except Exception:
         pass
-    tariff = int(os.getenv("NEWS_YANDEX_QUERY_KOPECKS") or 0)
-    if tariff:
-        try:
-            urls, _ = yandex(
-                (x.get("query") or x["source"]) + (" site:" + domain if domain else ""),
-                key,
-                tariff,
-                tariff,
-                purpose="signal",
-            )
-        except Exception:
-            urls = []
-        for u in urls:
-            if same_site(u, domain):
-                return u
     if domain and "." in domain and all(c.isalnum() or c in ".-" for c in domain):
         # The official site may link its latest results even when search is unavailable.
         home = fetcher.get("https://" + domain + "/")

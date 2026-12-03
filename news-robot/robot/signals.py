@@ -189,7 +189,7 @@ def extract(finding, meta, interpretation=None):
         if label in interpreted:
             item = interpreted[label]
             data["event"] = item["event"]
-            if "keywords" in item:
+            if item.get("keywords"):
                 data["keywords"] = item["keywords"]
             if item.get("synopsis"):
                 data["synopsis"] = item["synopsis"]

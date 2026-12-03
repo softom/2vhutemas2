@@ -15,6 +15,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     ["/materials", "Материалы", can(principal, "su")],
     ["/entity-intake", "Стек сущностей", can(principal, "edit")],
     ["/robot/selection", "Выбор новостей", can(principal, "edit")],
+    ["/event-plan", "План событий", can(principal, "su")],
     ["/robot", "Робот", can(principal, "su")],
     ["/entities/new", "Создать запись", can(principal, "create_delete")],
   ];

@@ -1773,11 +1773,11 @@ pages.get("/robot/dossier/:id", async c=>{
 });
 const APP_ONLY_TITLES: Record<string, string> = {
   "/login": "Вход", "/parameters": "Параметры", "/parameters/registry": "Справочник параметров", "/robot": "Робот новостей",
-  "/page-editor": "Макеты страниц",
+  "/event-plan": "План событий", "/page-editor": "Макеты страниц",
   "/materials": "Материалы в работе",
   "/entity-intake": "Стек сущностей",
 };
-for (const path of ["/login", "/page-editor", "/media", "/media/*", "/parameters", "/parameters/registry", "/materials", "/entity-intake", "/entity-intake/*", "/robot", "/robot/*"]) {
+for (const path of ["/login", "/event-plan", "/page-editor", "/media", "/media/*", "/parameters", "/parameters/registry", "/materials", "/entity-intake", "/entity-intake/*", "/robot", "/robot/*"]) {
   const title = APP_ONLY_TITLES[path.replace("/*", "")] ?? "Медиатека";
   pages.get(path, (c) => appOnly(c, title));
 }

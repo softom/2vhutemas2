@@ -1,3 +1,4 @@
+import { EventPlan } from "./pages/EventPlan";
 import "./newsPipeline.css";
 /**
  * Каркас интерфейса нового контура: навигация, вход и экраны этапа 1.
@@ -292,6 +293,7 @@ export function App() {
           <Route path="/materials" element={!viewer ? <p className="notice">Проверяем права…</p> : <>{can("su") && <AdminNav />}<Materials allowed={can("su")} /></>} />
           <Route path="/entity-intake" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
           <Route path="/entity-intake/:id" element={!viewer ? <p>Проверяем права…</p> : <EntityIntake allowed={can("edit")} canUpload={can("create_delete")} canPublish={can("publish")} />} />
+          <Route path="/event-plan" element={!viewer ? <p>Проверяем права…</p> : can("su") ? <EventPlan /> : <p>Требуются права SU.</p>} />
           <Route path="/robot" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsRobot allowed={can("su")} />} />
           <Route path="/robot/pipeline/:step" element={!viewer ? <p>Проверяем права…</p> : can("edit") || can("su") ? <NewsPipeline manageSources={can("su")}/> : <p>Нужны права редактора.</p>} />
           <Route path="/robot/selection" element={!viewer ? <p className="notice">Проверяем права…</p> : <NewsSelection allowed={can("edit") || can("su")} />} />
