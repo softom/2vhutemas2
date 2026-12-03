@@ -3,9 +3,13 @@ import { can, type Principal } from "./auth.ts";
 import { escapeHtml as e, site } from "./site.ts";
 
 export function siteHeader(principal: Principal | null, path = "/"): string {
-  const items: [string, string, boolean][] = [
+  type MenuItem = [string, string, boolean];
+  const publicItems: MenuItem[] = [
     ["/", "Новости", true], ["/objects", "Проекты", true], ["/authors", "Авторы", true],
     ["/competitions", "Конкурсы", true], ["/lectures", "Лекции", true],
+    ["/about", "О проекте", true],
+  ];
+  const staffItems: MenuItem[] = [
     ["/parameters", "Параметры", can(principal, "edit")],
     ["/page-editor", "Макеты страниц", can(principal, "su")],
     ["/materials", "Материалы", can(principal, "su")],
@@ -13,7 +17,6 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     ["/robot/selection", "Выбор новостей", can(principal, "edit")],
     ["/robot", "Робот", can(principal, "su")],
     ["/entities/new", "Создать запись", can(principal, "create_delete")],
-    ["/about", "О проекте", true],
   ];
   const submenus: Record<string, [string, string][]> = {
     "/about": [
@@ -24,7 +27,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     "/robot": [["/robot/collect", "1. Сбор"], ["/robot/classify", "2. Классификатор"],
       ["/robot/news", "3. Редактор"], ["/robot/recs", "4. Источники"]],
   };
-  const nav = items.filter(([, , visible]) => visible).map(([href, label]) => {
+  const links = (items: MenuItem[]) => items.filter(([, , visible]) => visible).map(([href, label]) => {
     // «Новости» — главная и её архив /news.
     const active = path === href || (href !== "/" && path.startsWith(href + "/")) ||
       (href === "/" && (path === "/news" || path.startsWith("/news/")));
@@ -34,6 +37,8 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
       ? `<span class="nav-group">${link}<span class="nav-sub">${sub.map(([h, l]) => `<a href="${h}">${l}</a>`).join("")}</span></span>`
       : link;
   }).join("");
+  const row = (content: string) => content ? `<div class="nav-row" style="display:flex;flex-wrap:wrap;column-gap:inherit">${content}</div>` : "";
+  const nav = row(links(publicItems)) + row(links(staffItems));
   // Замечания поверх страницы (Р-95) — только тем, кто правит: слой и его код
   // грузятся по нажатию, гостю страница не тяжелеет.
   const notes = can(principal, "edit")
@@ -50,7 +55,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
   const logo = `<span class="logo-mark"><span class="logo-bar"></span><span class="lg-line l1"></span>` +
     `<span class="lg-hl"></span><span class="lg-hr"></span><span class="lg-line l2"></span><span class="lg-line l3"></span>` +
     `<span class="logo-word">Вх<sup>2</sup></span></span><span class="logo-vert" aria-hidden="true">Два Вхутемас</span>`;
-  return `<a class="brand" href="/" aria-label="${e(site.name)} — на главную">${logo}</a><nav>${nav}</nav><div class="viewer">${viewer}</div>`;
+  return `<a class="brand" href="/" aria-label="${e(site.name)} — на главную">${logo}</a><nav style="flex-direction:column;flex-wrap:nowrap">${nav}</nav><div class="viewer">${viewer}</div>`;
 }
 
 /**
