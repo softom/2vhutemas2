@@ -4,14 +4,18 @@ import "./styles.css";
 import "./styleAnalysis.css";
 import "./widgetChrome.css";
 import "./newsCompact.css";
+import "./zonesProfile.css";
 import { openWidgetDialog } from "./widgetModes";
 import { enhancePublicPage } from "./publicPage";
 import { mountWidgetChrome } from "./widgetChrome";
+import { mountZonesProfile } from "./zonesProfile";
 
 import { clientWidgets } from "./clientWidgetRegistry";
 
 // Общий каркас виджетов: переключатель профиля в заголовке (стандарт «Вх²»).
 mountWidgetChrome();
+// «Профили площадей»: полный вид по требованию и калькулятор площадей.
+mountZonesProfile();
 for(const button of document.querySelectorAll<HTMLButtonElement>("[data-ncw-dialog]"))button.hidden=false;
 document.addEventListener("click",event=>{
   const button=event.target instanceof Element?event.target.closest<HTMLButtonElement>("[data-ncw-dialog]"):null;

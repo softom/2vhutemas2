@@ -99,13 +99,14 @@ Deno.test("style_analysis takes over the attached panel only for a visible place
     }],
   } as unknown as PublicCard;
   const shown = new Set<string>();
-  const sections = cardWidgetSections(card, ["links"], undefined, shown);
+  // Секции карточки собираются асинхронно: слот виджета ждёт данных по UID.
+  const sections = await cardWidgetSections(card, ["links"], undefined, shown);
   if (!shown.has("style_analysis") || sections.get("links")?.length !== 1) {
     throw Error("Missing placement");
   }
   shown.clear();
   card.card_widgets = [{ kind: "style_analysis", cell: "invalid" }];
-  if (cardWidgetSections(card, [], undefined, shown).size || shown.size) {
+  if ((await cardWidgetSections(card, [], undefined, shown)).size || shown.size) {
     throw Error("Invalid placement consumed panel");
   }
 });

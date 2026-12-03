@@ -65,6 +65,7 @@ status: сверено с маршрутами API и миграциями 0026�
 | `GET /entities/{id}` | чтение | Также принимает текущий/прежний slug. Поля записи, `body_json`, `indicators`, `tags`, `media`, `sources`, `authors`, `compact`, `material_id`, указатели версий, `citation`, `canonical_url` |
 | `GET /entities/{key}/card` | чтение | JSON с HTML единственной карточки для авторизованного интерфейса |
 | `GET /entities/{id}/parameters` | чтение | Подсказки параметров ветви и индивидуальных наборов; параметр blocks исключён |
+| `GET /entities/{id}/zones-profile?part=popup` | чтение | Полный вид виджета «Профиль площадей» по требованию: `{html}` — вкладки «Профиль», «Площадь и зрители», «Программа по числу мест». Проекция та же, что в карточке (гостю — опубликованное, редактору — черновики). У записи без площадной программы — пустой HTML, а не ошибка; `part` кроме `popup` — 400 |
 | `GET /entities/{id}/versions` | `edit`/`review`/`su` | `items`: до 100 последних версий, автор, время, summary, schema_version, complete, is_public, is_working |
 | `POST /entities` | `create_delete` | Создание полного рабочего снимка → `{id, material_id, revision_id}` |
 | `PATCH /entities/{id}` | `edit` | Атомарная правка → новый `revision_id`; обязательный `base_revision_id` либо `If-Match` |
@@ -264,7 +265,7 @@ BlockNote: `entityCard` — блок с `entityId, occurrenceId`; `entityMention
 
 ## Публичные страницы вне v1
 
-`GET /`, `/about`, `/about/{section}`, `/about/logo/tool`, `/entities/{key}`, `/entities/{key}/edit`, `/robots.txt`, `/sitemap.xml`; списки `/entities`, `/projects`, `/people`, `/lectures` зарегистрированы циклом в pages.ts. Старые адреса «О проекте» и номера опубликованных карточек перенаправляются на canonical. HTML карточки — один общий рендер. Экраны `/login`, `/media`, `/media/*`, `/parameters` получают оболочку приложения. Статические `/models/*.html`, assets и favicon обслуживает Caddy; это не API. Маршрут ключа IndexNow появляется по конфигурации, а не фиксированному секрету в WIKI.
+`GET /`, `/about`, `/about/{section}`, `/about/logo/tool`, `/entities/{key}`, `/entities/{key}/edit`, `/robots.txt`, `/sitemap.xml`; списки `/entities`, `/projects`, `/people`, `/lectures` зарегистрированы циклом в pages.ts. Старые адреса «О проекте» и номера опубликованных карточек перенаправляются на canonical. HTML карточки — один общий рендер. Экраны `/login`, `/media`, `/media/*`, `/parameters` получают оболочку приложения. Статические `/models/*.html`, assets и favicon обслуживает Caddy; это не API. Исключение — страница модели «Профили площадей»: `/models/zones.html` (и короткий `/models/zones` с 301) отдаёт сервер, числа в ней — живые, из площадных программ записей по UID. Маршрут ключа IndexNow появляется по конфигурации, а не фиксированному секрету в WIKI.
 
 ## Границы реализации и незакрытые замечания
 

@@ -51,7 +51,11 @@ const CACHE_LIMIT = 500;
 
 const cache = new Map<string, { at: number; value: unknown }>();
 
-async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+/**
+ * Кэш слоя: значение помнится по ключу. Открыт для других модулей слоя —
+ * чтобы каждый не заводил свой кэш (оптимизация в общем слое, С6).
+ */
+export async function cachedValue<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && now - hit.at < ttlMs) return hit.value as T;
@@ -89,7 +93,7 @@ export async function readRelatedObjects(
   const key = `related:${entityId}:${drafts ? 1 : 0}:${
     [...pairs].map((p) => `${Number(p.concept_id)}:${p.role_id}`).sort().join("|")
   }`;
-  return cached(key, drafts ? TTL_DRAFTS_MS : TTL_PUBLISHED_MS, async () => {
+  return cachedValue(key, drafts ? TTL_DRAFTS_MS : TTL_PUBLISHED_MS, async () => {
     const rows = await sql<{ id: number; slug: string; title: string; concepts: number[] }>`
       with what_types as materialized (
         -- Ветвь «Что» считается один раз на запрос, а не для каждой строки (Р30).
@@ -157,7 +161,7 @@ export async function readConceptAttributes(
   const ids = [...new Set(conceptIds.map((id) => Number(id)))];
   if (!ids.length) return new Map();
   const key = `attributes:${drafts ? 1 : 0}:${ids.slice().sort((a, b) => a - b).join(",")}`;
-  return cached(key, drafts ? TTL_DRAFTS_MS : TTL_PUBLISHED_MS, async () => {
+  return cachedValue(key, drafts ? TTL_DRAFTS_MS : TTL_PUBLISHED_MS, async () => {
     const rows = await sql<{ entity_id: number; code: string; value: string | null }>`
       select e.id as entity_id, p.code, v->>'text_value' as value
         from app.entities e
@@ -185,7 +189,7 @@ export async function readConceptAttributes(
 /** Год постройки записи: тот же расчёт, что у виджета, но с кэшем (Р31). */
 export async function readConstructionYear(entityId: number, drafts: boolean): Promise<string> {
   const key = `year:${entityId}:${drafts ? 1 : 0}`;
-  return cached(key, drafts ? TTL_DRAFTS_MS : TTL_PUBLISHED_MS, async () =>
+  return cachedValue(key, drafts ? TTL_DRAFTS_MS : TTL_PUBLISHED_MS, async () =>
     await singleConstructionYear(sql, entityId, drafts)
   );
 }

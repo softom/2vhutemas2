@@ -99,6 +99,8 @@ export interface CardValue {
 
 export interface PublicCard {
   is_published: boolean;
+  /** Проекция карточки: черновики видны только тем, кому положено. */
+  drafts: boolean;
   id: number;
   slug: string;
   title_ru: string;
@@ -362,6 +364,8 @@ export async function loadPublicCard(id: number, principal: Principal | null = n
 
   return {
     is_published: Boolean(e.is_published),
+    /** Проекция карточки: черновики видны только тем, кому положено. */
+    drafts,
     id: Number(e.id),
     slug: e.slug as string,
     title_ru: e.title_ru as string,

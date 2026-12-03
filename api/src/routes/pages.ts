@@ -20,6 +20,8 @@ import { renderCardGrid } from "../lib/cardGrid.ts";
 import { getWidget, widgetImplementations } from "../lib/widgetRegistry.ts";
 import { designTitles } from "../lib/widgetDesigns.ts";
 import { styleQuizKey, styleQuizHtml } from "../lib/styleQuizWidget.ts";
+import { readAreaProfiles } from "../lib/areaProfileData.ts";
+import { registryEntities, zonesProfileStudyHtml } from "../lib/zonesProfileWidget.ts";
 import { modelPath } from "../lib/modelWidgets.ts";
 import { sectionCapabilities } from "../lib/cardSections.ts";
 import { resolveEntityArgument } from "../lib/widgetInstance.ts";
@@ -1127,7 +1129,7 @@ function materialsHtml(m: Materials | null): string {
     `в медиатеке ${inMedia} · опись обновлена: ${e(synced)}</p>${blocks}</section>`;
 }
 
-function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<typeof citation>, news: NewsExtra | null = null,
+async function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<typeof citation>, news: NewsExtra | null = null,
                   materials: Materials | null | undefined = undefined, singleWidget?: { key: string; design: string | null; selection?:string }, layoutPreview = false) {
   const e = escapeHtml;
   const parts: string[] = [];
@@ -1346,19 +1348,20 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
     ].join(""),
   };
   if (singleWidget?.key==="parameters" && singleWidget.selection!==undefined) return sections.parameters(undefined,singleWidget.selection);
-  if (singleWidget) return widgetRenderers(card, sections).get(singleWidget.key)?.(card.id, singleWidget.design) ?? "";
+  if (singleWidget) return await (widgetRenderers(card, sections).get(singleWidget.key)?.(card.id, singleWidget.design) ?? "");
   if (card.widgetLayout) {
     let slots = card.widgetLayout.slots.filter(s => !isPageFrame(s.renderer_key));
     const registry = widgetRenderers(card, sections);
     const target = (slot: typeof slots[number]) => Number(resolveEntityArgument(slot.call_params?.entity_id, String(card.id)));
+    // Слоты рисуются заранее: виджету, которому нужны данные из базы, ответ
+    // приходит позже, а сетка карточки собирается синхронно.
     const extras = new Map<string, string>();
     for (const slot of slots) {
-      if (Object.hasOwn(sections, slot.renderer_key)) continue;
       const render = registry.get(slot.renderer_key);
       if (!render) continue;
-      const html = render(target(slot), slot.design);
+      const html = await render(target(slot), slot.design);
       extras.set(slot.id, html);
-      if (html) renderedWidgets.add(slot.renderer_key);
+      if (html && !Object.hasOwn(sections, slot.renderer_key)) renderedWidgets.add(slot.renderer_key);
     }
     const parameterSlots = slots.filter(slot => slot.renderer_key === "parameters");
     const sideColumn = card.widgetLayout.grid_columns === 4 ? 4 : 3;
@@ -1386,7 +1389,7 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
       if ((!css && key !== "research_materials") || slot.column_start !== (right ? sideColumn : mainColumn) ||
           slot.column_span !== (right ? 1 : 2) || slot.row_span !== 1 ||
           slots.slice(0, -1).some(s => s.row_start + s.row_span > slot.row_start)) break;
-      const html = registry.get(key)?.(target(slot), slot.design);
+      const html = await registry.get(key)?.(target(slot), slot.design);
       if (html) {
         const mark = `data-layout-slot="${e(slot.id)}"`;
         trailing.unshift(css ? `<section class="${css}" ${mark}>${html}</section>` : html.replace("<section ", `<section ${mark} `));
@@ -1405,7 +1408,7 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
         return sections.parameters(slot.column_start === sideColumn ? "right" : "left");
       }
       if (extras.has(slot.id)) return extras.get(slot.id)!;
-      return registry.get(slot.renderer_key)?.(target(slot), slot.design) ?? "";
+      return "";
     }, layoutPreview, heading, card.widgetLayout.grid_columns), ...trailing);
   } else {
     // Без настройки — прежний порядок: страница не пустеет из-за недостающей строки.
@@ -1417,7 +1420,7 @@ function cardBody(card: PublicCard, descriptionHtml: string, cite: ReturnType<ty
       const textAt=withParameterSets.indexOf('text');
       withParameterSets.splice(textAt<0?withParameterSets.length:textAt,0,'parameter_sets');
     }
-    const widgets = cardWidgetSections(card, withParameterSets, undefined, renderedWidgets);
+    const widgets = await cardWidgetSections(card, withParameterSets, undefined, renderedWidgets);
     for (const component of withParameterSets) {
       const render = sections[component];
       // Раздел — свой блок: облик решает, где ему стоять (Р-91), порядок — тип.
@@ -1482,7 +1485,7 @@ pages.get("/entities/:key", async (c) => {
     jsonLd: [cardLd(card, description, card.authors), breadcrumbsLd(card)],
     publicReader: true,
     entityKey: String(card.id),
-    body: layout(cardBody(card, descriptionHtml, cite, news), card.widgetLayout, true),
+    body: layout(await cardBody(card, descriptionHtml, cite, news), card.widgetLayout, true),
   });
 });
 
@@ -1604,7 +1607,7 @@ async function drawDocumentWidget(key: string, entityId: number, design: string 
   } else {
     const body = key === "text" ? await documentHtml(card, principal, ancestors) : "";
     const cite = citation({title: card.title_ru, slug: card.slug, authors: card.authors, year: new Date(card.modified_at).getFullYear()});
-    html = cardBody(card, body, cite, ["parameters", "card_title", "news_navigation", "news_same_day"].includes(key) ? await newsExtra(card) : null, undefined, {key, design, selection});
+    html = await cardBody(card, body, cite, ["parameters", "card_title", "news_navigation", "news_same_day"].includes(key) ? await newsExtra(card) : null, undefined, {key, design, selection});
   }
   return {html, title: card.title_ru, reason: editor && !card.is_published ? "Черновик" : undefined};
 }
@@ -1659,7 +1662,7 @@ pages.get("/api/v1/entities/:key/card", async (c) => {
   // Редактор видит и «Материалы в работе» (0051); остальным раздел не отдаётся.
   const canEdit = !!principal && (principal.permissions.has("edit") || principal.permissions.has("su"));
   const materials = canEdit ? await materialsOf(card.id) : undefined;
-  return c.json({ html: cardBody(card, description, cite, await newsExtra(card), materials, undefined, previewId !== undefined), title: `${card.title_ru} — ${site.name}`,
+  return c.json({ html: await cardBody(card, description, cite, await newsExtra(card), materials, undefined, previewId !== undefined), title: `${card.title_ru} — ${site.name}`,
     frame: card.widgetLayout?.explicit_card_slots ? { menu: card.widgetLayout.slots.find(s => s.renderer_key === "site_menu")?.id ?? null, footer: card.widgetLayout.slots.find(s => s.renderer_key === "site_footer")?.id ?? null } : null,
     path: entityPath(card.slug) });
 });
@@ -1833,6 +1836,70 @@ async function notFound(c: Context<AppEnv>, entityKey?: string) {
     ),
   });
 }
+
+// ── Страница модели «Профили площадей» ──────────────────────────────────────
+
+/**
+ * Модель «Профили площадей» — постоянный адрес страницы.
+ *
+ * Страницу отдаёт сервер: площади берутся из площадных программ записей по
+ * их UID, а не из снимка в файле (стандарт «Вх²», критерий 6). Прежний адрес
+ * сохранён, канонический — тот же; на короткий адрес — 301.
+ */
+const ZONES_MODEL_PATH = "/models/zones.html";
+
+pages.get("/models/zones", (c) => c.redirect(ZONES_MODEL_PATH, 301));
+
+pages.get(ZONES_MODEL_PATH, async (c) => {
+  const drafts = canSeeDrafts(c.get("principal"));
+  const profiles = await readAreaProfiles(registryEntities(), drafts);
+  const study = zonesProfileStudyHtml({ profiles, entity: null }, false);
+  const description = "Распределение площади зрелищного здания между местом действия, зрителями, исполнителями, производством и управлением: профили типов по документам заказчиков, сопоставление примера со стандартом типа и программа площадей по числу мест.";
+  const jsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "LearningResource",
+      name: "Профили площадей: театр, зал, стадион, экран",
+      description,
+      url: absolute(ZONES_MODEL_PATH),
+      inLanguage: "ru",
+      isAccessibleForFree: true,
+      publisher: { "@type": "Organization", name: site.name, url: `${site.url}/` },
+      learningResourceType: "Интерактивная модель",
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: site.name, item: `${site.url}/` },
+        { "@type": "ListItem", position: 2, name: "Модели", item: `${site.url}/models/index.html` },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: "Профили площадей: театр, зал, стадион, экран",
+          item: absolute(ZONES_MODEL_PATH),
+        },
+      ],
+    },
+  ];
+  return await render(c, {
+    status: 200,
+    title: `Профили площадей: театр, зал, стадион, экран — ${site.name}`,
+    description,
+    canonical: ZONES_MODEL_PATH,
+    jsonLd,
+    publicReader: true,
+    body: layout(
+      `<article class="model-page zones-page">
+        <p class="crumbs"><a href="/">${escapeHtml(site.name)}</a> / <a href="/models/index.html">Модели</a></p>
+        <h1>Профили площадей: театр, зал, стадион, экран</h1>
+        <p class="sub">Театр, концертный зал, стадион, крытая арена и кинозал распределяют площадь по-разному, и эта пропорция характеризует тип не хуже, чем силуэт. Профили построены по программам помещений из конкурсных заданий и документов заказчиков.</p>
+        ${study}
+        <p class="hint">Доли посчитаны от площади помещений и места действия, без путей движения, инженерии и стоянок: документы задают их по-разному — строками, процентом или коэффициентом. Поле стадиона в Рейкьявике взято из ведомости, поле «Яншпортпарка» посчитано по габаритам беговой дорожки 400 м, так как в программе задания его нет. Профили театра, концертного зала, арены и экрана построены по одному документу, стадиона — по двум; это ориентир, а не статистика типа. Опера в Осло дана только как пример: брошюра заказчика делит здание на три части, площадь залов в её публичных зонах — оценка по СП 309. Числа берутся из площадных программ записей сайта; источники и строки — на страницах записей.</p>
+      </article>`,
+    ),
+  });
+});
 
 pages.get("*", (c) => {
   // Неизвестный маршрут API — ответ API, а не страница сайта.

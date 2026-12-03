@@ -14,9 +14,10 @@ import { ApiError } from "../lib/errors.ts";
 import { can, canSeeDrafts, require as requirePermission } from "../lib/auth.ts";
 import { type AppEnv, decodeCursor, encodeCursor, pageSize } from "../lib/http.ts";
 import { CATALOG_HIDDEN_ROOTS, resolveTypeCode, ROOT_TO_LEGACY_KIND } from "../lib/entityTypes.ts";
-import { entityAuthors, loadEntityLinks, resolveEntity } from "../lib/publicCard.ts";
+import { entityAuthors, loadEntityLinks, loadPublicCard, resolveEntity } from "../lib/publicCard.ts";
 import { loadPublicRelationSets } from "../lib/publicRelationSets.ts";
 import { styleAnalysisConceptHintHtml, styleAnalysisHintHtml, styleAnalysisPopupHtml } from "../lib/styleAttributionWidget.ts";
+import { zonesProfilePopupHtml, zonesWidgetInput } from "../lib/zonesProfileWidget.ts";
 import { absolute, citation, entityPath } from "../lib/site.ts";
 import { publishOwnerRevision, unpublishOwner } from "../lib/ownedVersions.ts";
 import { sectionLayout } from "../lib/sectionLayouts.ts";
@@ -448,6 +449,43 @@ entities.get("/:id/style-analysis", async (c: Context<AppEnv>) => {
     )
     : styleAnalysisPopupHtml(set);
   // Гостю ответ кэшируется публично, редактору — не кэшируется вовсе.
+  c.header("cache-control", drafts ? "private, no-store" : "public, max-age=60, stale-while-revalidate=300");
+  return c.json({ html });
+});
+
+/**
+ * Полный вид виджета «Профили площадей» — по требованию читателя (Р22).
+ *
+ * Попап открывается по кнопке «Исследовать»: в первичном HTML карточки его
+ * нет, он приходит сюда. Проекция та же, что в карточке: гостю опубликованная,
+ * редактору — черновики.
+ */
+entities.get("/:id/zones-profile", async (c: Context<AppEnv>) => {
+  const principal = c.get("principal");
+  const drafts = canSeeDrafts(principal);
+  const key = c.req.param("id") ?? "";
+  const resolved = /^\d+$/.test(key) ? null : await resolveEntity(key, drafts);
+  const id = resolved ? resolved.id : Number(key);
+  if (!Number.isInteger(id)) throw new ApiError("not_found", "Сущность не найдена");
+  const part = c.req.query("part") ?? "popup";
+  if (part !== "popup") throw new ApiError("validation_failed", "Неизвестная часть");
+  const existing = await sql`select 1 from app.read_entities(${drafts}) e
+    where e.id = ${id} and (${drafts} or e.is_published) limit 1`;
+  if (!existing.length) throw new ApiError("not_found", "Сущность не найдена");
+  const card = await loadPublicCard(id, principal);
+  if (!card) throw new ApiError("not_found", "Сущность не найдена");
+  const rows = card.values
+    .filter((value) => value.parameter === "area_program")
+    .flatMap((value) => value.rows ?? []);
+  const input = await zonesWidgetInput({
+    entityId: card.id,
+    title: card.title_ru,
+    slug: card.slug,
+    rows,
+    drafts,
+  });
+  // Записи без площадной программы — режим 0: пустой ответ, а не ошибка.
+  const html = input ? zonesProfilePopupHtml(input) : "";
   c.header("cache-control", drafts ? "private, no-store" : "public, max-age=60, stale-while-revalidate=300");
   return c.json({ html });
 });

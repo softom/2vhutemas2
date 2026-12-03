@@ -1,0 +1,355 @@
+/* ==========================================================================
+   Оформление виджета «Профили площадей».
+
+   Стандарт «Вх²» § 2:
+   С1 — один изолированный файл стилей виджета и один импорт (web/src/main.tsx);
+   С2 — только переменные темы: базовые цвета из :root, собственные акценты
+        вида — локальные переменные с фолбэком;
+   С4 — единая типографика во всех режимах и вкладках;
+   С5 — адаптация к ширине слота через @container;
+   С7 — доступность: фокус на кнопке и на переключателе, а не на строке.
+
+   Правило 11 «Вх²»: подпись диаграммы живёт отдельным блоком поверх
+   схемы, а не в SVG: текст в SVG не переносится и обрезается по краю.
+   Правило 9 «Вх²»: названия не обрезаются — экономия местом идёт компоновкой.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Переменные и база виджета
+   -------------------------------------------------------------------------- */
+
+.zones-profile {
+  /* Акценты вида: цвет типа здания и цвета контуров. */
+  --zones-type-theatre: #A9381F;
+  --zones-type-concert: #2F5D9E;
+  --zones-type-stadium: #8A6414;
+  --zones-type-arena: #3B6D11;
+  --zones-type-screen: #6B4C9A;
+  --zones-doc-1: #2F5D9E;
+  --zones-doc-2: #8A6414;
+  --zones-entity: #5A5047;
+  --zones-track: var(--surface);
+  --zones-bar: var(--accent);
+
+  container-type: inline-size;
+  container-name: zones-profile;
+  min-width: 0;
+  font-size: .95rem;
+  line-height: 1.45;
+}
+
+/* Класс с именем вида — чтобы правила поп-апа и страницы совпадали. */
+dialog.widget-dialog .zones-profile { font-size: .95rem; }
+
+/* --------------------------------------------------------------------------
+   2. Заголовок, сводка и полосы
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-summary { margin: .4rem 0 .2rem; }
+.zones-profile .zones-summary-lead { margin: 0 0 .6rem; color: var(--muted); font-size: .85rem; }
+
+.zones-profile .zones-bars {
+  list-style: none;
+  margin: 0 0 .5rem;
+  padding: 0;
+  display: grid;
+  gap: .2rem;
+}
+.zones-profile .zones-bar {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1.1fr) minmax(3rem, 1.6fr) 3.6rem minmax(6rem, auto);
+  gap: .5rem;
+  align-items: center;
+  font-size: .82rem;
+}
+.zones-profile .zones-bar-title { color: var(--text); }
+.zones-profile .zones-bar-track {
+  background: var(--zones-track);
+  border-radius: 999px;
+  height: .45rem;
+  overflow: hidden;
+}
+.zones-profile .zones-bar-track i {
+  display: block;
+  height: 100%;
+  width: var(--share, 0%);
+  background: var(--zones-bar);
+  border-radius: 999px;
+}
+.zones-profile .zones-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.zones-profile .zones-bar-type { color: var(--muted); font-size: .78rem; }
+.zones-profile .zones-summary-foot { margin: .3rem 0 0; color: var(--muted); font-size: .82rem; }
+.zones-profile .zones-research {
+  cursor: pointer;
+  font: inherit;
+  font-size: .82rem;
+  padding: .2rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.zones-profile .zones-research:hover { border-color: var(--accent); }
+.zones-profile .zones-research:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* --------------------------------------------------------------------------
+   3. Профиль в потоке карточки
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-profile-block { margin: .4rem 0 0; }
+.zones-profile .zones-profile-toggle {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: .8rem;
+  list-style: none;
+}
+.zones-profile .zones-profile-toggle::-webkit-details-marker { display: none; }
+.zones-profile .zones-profile-toggle::before { content: "▸ "; }
+.zones-profile .zones-profile-block[open] > .zones-profile-toggle::before { content: "▾ "; }
+.zones-profile .zones-when-open { display: none; }
+.zones-profile .zones-profile-block[open] .zones-when-open { display: inline; }
+.zones-profile .zones-profile-block[open] .zones-when-closed { display: none; }
+.zones-profile .zones-profile-body { margin-top: .5rem; }
+
+/* Клиент взял управление профилем на себя — родная подпись прячется
+   (общее правило «Вх²» § 2.8). */
+.zones-profile .zones-profile-toggle[hidden] { display: none; }
+
+/* --------------------------------------------------------------------------
+   4. Диаграмма профиля: сетка, контуры и подписи у вершин
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-stage {
+  position: relative;
+  aspect-ratio: 480 / 380;
+  margin: 0 auto;
+  max-width: 34rem;
+}
+.zones-profile .zones-diagram { width: 100%; height: 100%; display: block; color: var(--text); }
+.zones-profile .zones-ring { fill: none; stroke: var(--line); stroke-width: .6; }
+.zones-profile .zones-spoke { stroke: var(--line); stroke-width: .6; }
+.zones-profile .zones-scale { font: 11px "PT Mono", ui-monospace, monospace; fill: var(--muted); }
+.zones-profile .zones-shape { stroke-width: 2; fill-opacity: .18; stroke-linejoin: round; }
+
+/* Подпись оси — блоком поверх схемы: место считает браузер (доля от центра
+   приходит в --dx и --dy, сторона и выравнивание — в data-anchor/data-valign). */
+.zones-profile .zones-node {
+  position: absolute;
+  left: calc(50% + var(--dx, 0) * 100%);
+  top: calc(50% + var(--dy, 0) * 100%);
+  font-size: .74rem;
+  line-height: 1.25;
+  color: var(--text);
+  transform: translate(var(--tx, 0), var(--ty, 0));
+}
+.zones-profile .zones-node[data-anchor="middle"] { --tx: -50%; text-align: center; }
+.zones-profile .zones-node[data-anchor="start"] { --tx: .3rem; text-align: start; }
+.zones-profile .zones-node[data-anchor="end"] { --tx: calc(-100% - .3rem); text-align: end; }
+.zones-profile .zones-node[data-valign="bottom"] { --ty: calc(-100% - .25rem); }
+.zones-profile .zones-node[data-valign="middle"] { --ty: -50%; }
+.zones-profile .zones-node[data-valign="top"] { --ty: .25rem; }
+
+/* --------------------------------------------------------------------------
+   5. Легенда и таблицы
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-legend {
+  list-style: none;
+  margin: .4rem 0 .6rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .9rem;
+  font-size: .8rem;
+  color: var(--muted);
+}
+.zones-profile .zones-legend-item { display: inline-flex; align-items: center; gap: .35rem; }
+.zones-profile .zones-legend-mark {
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  background: var(--layer-color, var(--zones-entity));
+}
+.zones-profile .zones-legend-mark.is-dashed {
+  background: repeating-linear-gradient(
+    to right,
+    var(--layer-color, var(--zones-entity)) 0 5px,
+    transparent 5px 9px
+  );
+}
+.zones-profile .zones-dot {
+  display: inline-block;
+  width: .6rem;
+  height: .6rem;
+  border-radius: 50%;
+  background: var(--layer-color, var(--zones-entity));
+}
+
+.zones-profile .zones-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .82rem;
+  margin: .4rem 0 .6rem;
+}
+.zones-profile .zones-table th,
+.zones-profile .zones-table td {
+  text-align: right;
+  padding: .28rem .45rem;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.zones-profile .zones-table th:first-child,
+.zones-profile .zones-table td:first-child { text-align: left; }
+.zones-profile .zones-table thead th {
+  font: 11px/1.3 "PT Mono", ui-monospace, monospace;
+  color: var(--muted);
+  font-weight: 400;
+}
+.zones-profile .zones-table tfoot th,
+.zones-profile .zones-table tfoot td { font-weight: 600; }
+.zones-profile .zones-delta { color: var(--muted); }
+.zones-profile .zones-hint { margin: .3rem 0 .6rem; color: var(--muted); font-size: .8rem; }
+.zones-profile .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   6. Вкладки полного вида: состояние держит сам CSS
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-tabs { border: 0; margin: 0; padding: 0; min-width: 0; }
+.zones-profile .zones-tabs legend { padding: 0; font-size: 1rem; font-weight: 500; }
+.zones-profile .zones-choice {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.zones-profile .zones-choice + label {
+  display: inline-block;
+  cursor: pointer;
+  font-size: .82rem;
+  padding: .25rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  margin: 0 .3rem .4rem 0;
+}
+.zones-profile .zones-choice:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+.zones-profile .zones-pane { display: none; }
+.zones-profile .zones-tabs:has(.zones-choice[data-zones-part="profile"]:checked) .zones-pane[data-zones-pane="profile"] { display: block; }
+.zones-profile .zones-tabs:has(.zones-choice[data-zones-part="chart"]:checked) .zones-pane[data-zones-pane="chart"] { display: block; }
+.zones-profile .zones-tabs:has(.zones-choice[data-zones-part="program"]:checked) .zones-pane[data-zones-pane="program"] { display: block; }
+
+/* --------------------------------------------------------------------------
+   7. Переключатель типа: радиогруппа, состояние держит CSS
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-study { display: block; }
+.zones-profile .zones-types { margin: 0 0 .6rem; }
+.zones-profile .zones-type-choice {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.zones-profile .zones-type-choice + label {
+  display: inline-block;
+  cursor: pointer;
+  font-size: .82rem;
+  padding: .25rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  margin: 0 .3rem .3rem 0;
+}
+.zones-profile .zones-type-choice:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+.zones-profile .zones-type-choice:checked + label {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.zones-profile .zones-type-block { display: block; }
+.zones-profile .zones-study:has(.zones-type-choice[value="theatre"]:checked) .zones-type-block:not([data-zones-type="theatre"]) { display: none; }
+.zones-profile .zones-study:has(.zones-type-choice[value="concert"]:checked) .zones-type-block:not([data-zones-type="concert"]) { display: none; }
+.zones-profile .zones-study:has(.zones-type-choice[value="stadium"]:checked) .zones-type-block:not([data-zones-type="stadium"]) { display: none; }
+.zones-profile .zones-study:has(.zones-type-choice[value="arena"]:checked) .zones-type-block:not([data-zones-type="arena"]) { display: none; }
+.zones-profile .zones-study:has(.zones-type-choice[value="screen"]:checked) .zones-type-block:not([data-zones-type="screen"]) { display: none; }
+
+/* --------------------------------------------------------------------------
+   8. График «Площадь и зрители»
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-chart-wrap { margin: 0 0 .4rem; }
+.zones-profile .zones-chart { width: 100%; height: auto; display: block; color: var(--text); }
+.zones-profile .zones-chart-grid { stroke: var(--line); stroke-width: .5; }
+.zones-profile .zones-chart-tick { font: 11px "PT Mono", ui-monospace, monospace; fill: var(--muted); }
+.zones-profile .zones-chart-title { font: 12px "PT Mono", ui-monospace, monospace; fill: var(--text); }
+.zones-profile .zones-chart-band { fill-opacity: .14; }
+.zones-profile .zones-chart-line { stroke-width: 2; fill: none; }
+.zones-profile .zones-chart-point { stroke-width: 2; }
+.zones-profile .zones-chart-label { font: 11px "PT Mono", ui-monospace, monospace; fill: var(--muted); }
+.zones-profile .zones-chart-type { font: 600 13px "Golos Text", system-ui, sans-serif; }
+
+/* --------------------------------------------------------------------------
+   9. Калькулятор «Программа по числу мест»
+   -------------------------------------------------------------------------- */
+
+.zones-profile .zones-calc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin: 0 0 .5rem;
+}
+.zones-profile .zones-calc-controls label { font-size: .82rem; }
+.zones-profile .zones-calc-controls input[type="number"] {
+  width: 7rem;
+  font: inherit;
+  font-size: .85rem;
+  padding: .25rem .45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.zones-profile .zones-calc-controls input[type="number"]:focus-visible { outline: 2px solid var(--accent); }
+.zones-profile .zones-calc-types { display: inline-flex; flex-wrap: wrap; gap: .3rem; }
+.zones-profile .zones-calc-table { max-width: 34rem; }
+
+/* --------------------------------------------------------------------------
+   10. Узкий слот и печать
+   -------------------------------------------------------------------------- */
+
+/* Узкий слот: полосы сводки в две строки, диаграмма шире, таблица с прокруткой. */
+@container zones-profile (max-width: 26rem) {
+  .zones-profile .zones-bar {
+    grid-template-columns: minmax(6rem, 1fr) minmax(2.5rem, 1fr) 3.4rem;
+  }
+  .zones-profile .zones-bar-type { grid-column: 1 / -1; }
+  .zones-profile .zones-stage { max-width: 100%; }
+  .zones-profile .zones-table { display: block; overflow-x: auto; }
+  .zones-profile .zones-node { font-size: .68rem; }
+}
+
+/* Печать: переключателей нет, профиль раскрыт, рамки тонкие. */
+@media print {
+  .zones-profile .zones-research,
+  .zones-profile .zones-profile-toggle,
+  .zones-profile .zones-choice,
+  .zones-profile .zones-type-choice { display: none; }
+  .zones-profile .zones-profile-block[open] > .zones-profile-toggle { display: none; }
+  .zones-profile .zones-table th,
+  .zones-profile .zones-table td { border-bottom: 1px solid var(--line); }
+}
