@@ -111,7 +111,7 @@ entities.get("/", async (c: Context<AppEnv>) => {
   const assigned = section === "competitions" ? await sectionLayout("/competitions") : section === "objects" || section === "authors" ? await sectionLayout(section === "objects" ? "/objects" : "/authors") : null;
   const selection = assigned?.repeat_mode ? assigned : null;
   const objects = section === "objects" || c.req.query("scope") === "objects";
-  const newest = objects && c.req.query("sort") !== "parameter";
+  const newest = (objects || section === "authors") && c.req.query("sort") !== "parameter";
   const search = c.req.query("q")?.trim() || null;
   // Сортировка и отбор по величине — то, ради чего заведены параметры (Р-38).
   // Считаем по действующим показателям: иначе «по проекту» и «после
