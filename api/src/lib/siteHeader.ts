@@ -1,4 +1,5 @@
 /** Единый элемент меню для готовых страниц и приложения (Р-75). */
+import { CATALOG_GROUPS } from "./entityTypes.ts";
 import { can, type Principal } from "./auth.ts";
 import { escapeHtml as e, site } from "./site.ts";
 
@@ -20,6 +21,7 @@ export function siteHeader(principal: Principal | null, path = "/"): string {
     ["/entities/new", "Создать запись", can(principal, "create_delete")],
   ];
   const submenus: Record<string, [string, string][]> = {
+    "/objects": CATALOG_GROUPS.what.map(group => ["/objects?g=" + encodeURIComponent(group.code), group.title_ru]),
     "/ideas": [["/lectures", "Лекции"], ["/texts", "Тексты"], ["/ideas", "Идеи"]],
     "/about": [
       ["/entities/528", "Логотип"], ["/entities/529", "Философия"],
